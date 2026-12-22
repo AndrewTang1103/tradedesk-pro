@@ -1,0 +1,12 @@
+{
+  "version": "7.1.0",
+  "channel": "stable",
+  "build_date": "2026-12-22",
+  "min_compatible_db": "7.0.0",
+  "notes": [
+    "统一标准首次启动链路：企业安全登录页（首次管理员初始化 / 账号密码登录）→ 今日工作台主页 → 7 章节交互式新手引导自动弹出",
+    "新增单一来源版本与数据库迁移机制：VERSION.json、CHANGELOG.md、DEVELOPMENT.md 与 SQLite schema_migrations 版本台账",
+    "内置「版本与在线更新」中心：支持远程 release-manifest.json 检查、SHA-256 校验、离线 .zip 补丁/全量包无损升级及更新前自动数据库备份",
+    "标准化双平台发行流水线与 GitHub Actions CI/CD：自动产出 Windows x64、MacBook Apple Silicon、UpdatePatch.zip 与 release-manifest.json"
+  ]
+}

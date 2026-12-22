@@ -1,0 +1,214 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>外贸工作台 Pro · 企业安全登录</title>
+<link rel="icon" type="image/png" href="/api/brand/logo">
+<link rel="stylesheet" href="/static/fonts/fonts.css">
+<link rel="stylesheet" href="/static/login.css">
+<script src="/static/theme.js"></script>
+</head>
+<body>
+<div class="lg-shell">
+  <aside class="lg-brand" id="lgParallaxArea" aria-hidden="false">
+    <div class="lg-grid-bg" data-depth="0.45" aria-hidden="true">
+      <svg viewBox="0 0 900 920" preserveAspectRatio="xMidYMid slice">
+        <defs>
+          <pattern id="lgMesh" width="44" height="44" patternUnits="userSpaceOnUse">
+            <path d="M 44 0 L 0 0 0 44" fill="none" stroke="currentColor" stroke-width="1"/>
+          </pattern>
+        </defs>
+        <rect width="900" height="920" fill="url(#lgMesh)"/>
+        <!-- 全球航线与经纬网动态矢量图 -->
+        <g transform="translate(560,250)">
+          <circle cx="0" cy="0" r="215" fill="none" stroke="currentColor" stroke-width="1.2" opacity="0.34"/>
+          <circle cx="0" cy="0" r="152" fill="none" stroke="currentColor" stroke-width="1" opacity="0.22" stroke-dasharray="6 6"/>
+          <ellipse cx="0" cy="0" rx="95" ry="215" fill="none" stroke="currentColor" stroke-width="1" opacity="0.24"/>
+          <ellipse cx="0" cy="0" rx="215" ry="74" fill="none" stroke="currentColor" stroke-width="1" opacity="0.24"/>
+          <path d="M-190,45 Q-40,-120 185,-30" class="lg-arc" fill="none" stroke="#38bdf8" stroke-width="2"/>
+          <path d="M-150,95 Q10,-40 165,80" class="lg-arc lg-arc-2" fill="none" stroke="#34d399" stroke-width="1.8"/>
+          <path d="M-85,-145 Q40,-40 120,145" class="lg-arc lg-arc-3" fill="none" stroke="#60a5fa" stroke-width="1.6"/>
+          <circle cx="-150" cy="95" r="5" fill="#34d399" class="lg-node"/>
+          <circle cx="185" cy="-30" r="5" fill="#38bdf8" class="lg-node"/>
+          <circle cx="120" cy="145" r="4.5" fill="#60a5fa" class="lg-node"/>
+          <circle cx="-85" cy="-145" r="4.5" fill="#fbbf24" class="lg-node"/>
+        </g>
+        <path d="M40 760 Q 260 620 490 720 T 860 580" fill="none" stroke="#38bdf8" stroke-width="1.5" opacity="0.28"/>
+      </svg>
+    </div>
+
+    <div class="lg-brand-inner">
+      <div class="lg-top-row lg-stagger">
+        <div class="lg-logo-wrap">
+          <img id="lgBrandLogo" src="/api/brand/logo" alt="Logo">
+          <div>
+            <strong id="lgBrandName">外贸工作台 Pro</strong>
+            <span id="lgBrandSub">智能外贸 B2B 客户与订单工作台</span>
+          </div>
+        </div>
+        <span class="lg-pill" id="lgEditionPill">商业版 · 本地私有部署</span>
+      </div>
+
+      <div class="lg-hero lg-stagger" data-depth="0.2">
+        <h1>从全球询盘到回款交船，<br>打造可传承的外贸数字资产。</h1>
+        <p id="lgBrandCompany">集客户公海防撞单、行业实时情报、智能自动报价与 40HQ 装柜蓝图于一体，支持单机私有安装与团队局域网 / 远程安全协同。</p>
+      </div>
+
+      <div class="lg-flow lg-stagger">
+        <div class="lg-step"><em>01</em><div><b>多业务员私海隔离</b><span>公海池认领流转，防止撞单飞单</span></div></div>
+        <div class="lg-step"><em>02</em><div><b>精准自动报价与图纸</b><span>支持品牌白标定制、公式算价与三页 PDF</span></div></div>
+        <div class="lg-step"><em>03</em><div><b>智能装柜与合同台账</b><span>40HQ 配柜蓝图、船期追踪与分批收款</span></div></div>
+        <div class="lg-step"><em>04</em><div><b>混合联网与安全审计</b><span>本机加密存储、局域网共享与恢复码护航</span></div></div>
+      </div>
+
+      <div class="lg-foot-meta lg-stagger">
+        <span>PBKDF2-SHA256 20万次加盐</span>
+        <span>·</span>
+        <span>硬件指纹商业授权</span>
+        <span>·</span>
+        <span>离线恢复码防锁死</span>
+      </div>
+    </div>
+  </aside>
+
+  <main class="lg-main">
+    <div class="lg-topbar">
+      <span class="lg-env-badge" id="lgEnvBadge">本机控制台</span>
+      <button type="button" class="lg-theme-btn" id="lgThemeToggle" title="切换浅色 / 深色" aria-label="切换浅色 / 深色">◐</button>
+    </div>
+
+    <div class="lg-card lg-stagger">
+      <div class="lg-card-head">
+        <div class="lg-card-tag" id="lgStatusTag">身份验证</div>
+        <h2 id="lgTitle">账号密码登录</h2>
+        <p id="lgSub">请输入您的企业工作台账号和密码，进入系统。</p>
+      </div>
+
+      <div class="lg-tabs" id="lgTabs" hidden>
+        <button type="button" class="lg-tab active" data-pane="signin">账号密码登录</button>
+        <button type="button" class="lg-tab" data-pane="bootstrap">首次企业初始化</button>
+      </div>
+
+      <!-- 1. 账号密码登录 -->
+      <div id="lgPaneSignin">
+        <form method="post" action="/api/login-form" id="loginForm" class="lg-form" novalidate>
+          <label class="lg-field">
+            <span>用户名</span>
+            <input type="text" name="username" id="lgUser" placeholder="请输入用户名" autofocus autocomplete="username" required maxlength="30">
+          </label>
+          <label class="lg-field">
+            <span>密码</span>
+            <div class="lg-pw-wrap">
+              <input type="password" name="password" id="lgPass" placeholder="请输入密码" autocomplete="current-password" required>
+              <button type="button" class="lg-pw-eye" id="lgEye" title="显示或隐藏密码" aria-label="显示或隐藏密码">显</button>
+            </div>
+            <small class="lg-caps" id="lgCaps" hidden>注意：当前大写锁定（Caps Lock）已开启</small>
+          </label>
+          <div class="lg-row">
+            <label class="lg-remember">
+              <input type="checkbox" name="remember" value="1" id="lgRemember" checked>
+              <span>30 天内记住登录状态</span>
+            </label>
+            <button type="button" class="lg-link-btn" id="btnToRecover">忘记密码？恢复码重置</button>
+          </div>
+          <div class="lg-err" id="lgErr" role="alert">__ERROR__</div>
+          <button type="submit" class="lg-submit" id="lgSubmit">安全登录工作台</button>
+        </form>
+      </div>
+
+      <!-- 2. 首次企业装机向导 -->
+      <div id="lgPaneBootstrap" hidden>
+        <form id="bootstrapForm" class="lg-form" novalidate>
+          <div class="lg-note">欢迎首次启用本软件。创建首个管理员账号并设置企业名称，系统将自动签发一次性离线恢复码。</div>
+          <label class="lg-field">
+            <span>企业 / 软件显示名称（可随时在后台白标页修改）</span>
+            <input type="text" name="app_name" id="lgBootAppName" placeholder="例如：外贸工作台 Pro 或 XX国际贸易" maxlength="40">
+          </label>
+          <div class="lg-form-2col">
+            <label class="lg-field">
+              <span>管理员用户名</span>
+              <input type="text" name="username" id="lgBootUser" placeholder="2-20 位字母或中文" required maxlength="20" autocomplete="off">
+            </label>
+            <label class="lg-field">
+              <span>显示姓名（可选）</span>
+              <input type="text" name="name" placeholder="例如：张经理" maxlength="30">
+            </label>
+          </div>
+          <label class="lg-field">
+            <span>管理员密码</span>
+            <input type="password" name="password" id="lgBootPw" placeholder="至少 8 位，需混合字母与数字" required autocomplete="new-password">
+            <div class="lg-strength" id="lgBootStrength">
+              <div class="lg-str-bars"><i></i><i></i><i></i><i></i></div>
+              <span>密码强度：待输入</span>
+            </div>
+          </label>
+          <label class="lg-field">
+            <span>确认密码</span>
+            <input type="password" name="password2" id="lgBootPw2" placeholder="请再次输入管理员密码" required autocomplete="new-password">
+          </label>
+          <label class="lg-remember">
+            <input type="checkbox" name="require_local_login" id="lgBootForceLocal" value="1" checked>
+            <span>开启本机强制账号密码登录（推荐商业安全模式）</span>
+          </label>
+          <div class="lg-err" id="lgBootErr" role="alert"></div>
+          <button type="submit" class="lg-submit">创建企业管理员并进入</button>
+        </form>
+      </div>
+
+      <!-- 3. 恢复码一次性保管卡片 -->
+      <div id="lgPaneRecoveryShow" hidden>
+        <div class="lg-rec-box">
+          <div class="lg-rec-title">企业管理员创建成功 · 请保管离线恢复码</div>
+          <p class="lg-rec-desc">若日后忘记密码，可用此恢复码在登录页直接重置管理员密码（仅完整展示这一次）：</p>
+          <div class="lg-rec-code" id="lgRecCodeText">REC-XXXX-XXXX-XXXX</div>
+          <div class="lg-rec-acts">
+            <button type="button" class="lg-local-btn" id="btnCopyRec">一键复制恢复码</button>
+            <button type="button" class="lg-local-btn" id="btnDownRec">下载恢复码 (.txt)</button>
+          </div>
+          <button type="button" class="lg-submit" id="btnEnterAfterBoot" style="width:100%;margin-top:12px">我已妥善保存，进入工作台 →</button>
+        </div>
+      </div>
+
+      <!-- 4. 使用恢复码自助重置密码 -->
+      <div id="lgPaneRecover" hidden>
+        <form id="recoverForm" class="lg-form" novalidate>
+          <div class="lg-note">输入账号用户名与初始化时保管的 12 位离线恢复码（REC-XXXX-XXXX-XXXX），即可重置为新密码。</div>
+          <label class="lg-field">
+            <span>用户名</span>
+            <input type="text" name="username" id="lgRecUser" placeholder="需要重置密码的用户名" required maxlength="30">
+          </label>
+          <label class="lg-field">
+            <span>离线恢复码</span>
+            <input type="text" name="recovery_code" id="lgRecCodeInp" placeholder="REC-XXXX-XXXX-XXXX" required maxlength="30" autocomplete="off">
+          </label>
+          <label class="lg-field">
+            <span>设置新密码</span>
+            <input type="password" name="password" id="lgRecPw" placeholder="至少 8 位，需混合字母与数字" required autocomplete="new-password">
+            <div class="lg-strength" id="lgRecStrength">
+              <div class="lg-str-bars"><i></i><i></i><i></i><i></i></div>
+              <span>密码强度：待输入</span>
+            </div>
+          </label>
+          <div class="lg-err" id="lgRecErr" role="alert"></div>
+          <div class="lg-ok" id="lgRecOk" hidden></div>
+          <button type="submit" class="lg-submit">立即通过恢复码重置密码</button>
+          <button type="button" class="lg-local-btn" id="btnBackSignin">返回账号密码登录</button>
+        </form>
+      </div>
+
+      <div class="lg-divider" id="lgLocalBox" hidden>
+        <div class="lg-div-line"><span>或</span></div>
+        <button type="button" class="lg-local-btn" id="lgLocalEnter">以本机管理员直接进入</button>
+        <p class="lg-local-tip" id="lgLocalTip">当前允许本机免密直入；可在「账号与权限」或「商业部署与授权」开启本机强制验证。</p>
+      </div>
+    </div>
+  </main>
+</div>
+
+<script>
+window.__LOGIN_CTX__ = __CTX_JSON__;
+</script>
+<script src="/static/login.js"></script>
+</body>
+</html>

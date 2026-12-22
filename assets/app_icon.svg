@@ -1,0 +1,35 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1024 1024" width="1024" height="1024">
+  <defs>
+    <linearGradient id="tdBg" x1="0" y1="0" x2="0" y2="1">
+      <stop offset="0%" stop-color="#082552"/>
+      <stop offset="55%" stop-color="#0d4da8"/>
+      <stop offset="100%" stop-color="#0071e3"/>
+    </linearGradient>
+    <radialGradient id="tdGlow" cx="72%" cy="22%" r="55%">
+      <stop offset="0%" stop-color="#38bdf8" stop-opacity="0.24"/>
+      <stop offset="100%" stop-color="#38bdf8" stop-opacity="0"/>
+    </radialGradient>
+    <clipPath id="tdClip">
+      <rect x="100" y="100" width="824" height="824" rx="186" ry="186"/>
+    </clipPath>
+    <clipPath id="tdGlobeClip">
+      <circle cx="500" cy="533" r="235"/>
+    </clipPath>
+  </defs>
+  <g clip-path="url(#tdClip)">
+    <rect x="100" y="100" width="824" height="824" fill="url(#tdBg)"/>
+    <rect x="100" y="100" width="824" height="824" fill="url(#tdGlow)"/>
+    <rect x="103" y="103" width="818" height="818" rx="183" ry="183" fill="none" stroke="#ffffff" stroke-opacity="0.2" stroke-width="6"/>
+    <g clip-path="url(#tdGlobeClip)">
+      <circle cx="500" cy="533" r="235" fill="#7dd3fc" fill-opacity="0.13"/>
+      <ellipse cx="500" cy="533" rx="113" ry="240" fill="none" stroke="#7dd3fc" stroke-opacity="0.78" stroke-width="30"/>
+      <ellipse cx="500" cy="563" rx="254" ry="101" fill="none" stroke="#7dd3fc" stroke-opacity="0.78" stroke-width="30"/>
+      <ellipse cx="500" cy="406" rx="254" ry="89" fill="none" stroke="#7dd3fc" stroke-opacity="0.52" stroke-width="23"/>
+    </g>
+    <circle cx="500" cy="533" r="235" fill="none" stroke="#60cdff" stroke-opacity="0.94" stroke-width="40"/>
+    <path d="M 265 718 Q 495 628 640 393" fill="none" stroke="#ffffff" stroke-width="58" stroke-linecap="round"/>
+    <polygon points="712,276 530,362 695,465" fill="#ffffff"/>
+    <circle cx="752" cy="212" r="40" fill="#fbbf24"/>
+    <circle cx="265" cy="718" r="30" fill="#ffffff"/>
+  </g>
+</svg>

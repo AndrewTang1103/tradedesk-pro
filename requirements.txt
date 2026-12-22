@@ -1,0 +1,16 @@
+# 外贸工作台 Pro v7.0.0 · 跨平台运行与打包依赖清单（Windows x64 / macOS Apple Silicon M系列）
+#
+# 核心运行依赖（用于矢量渲染 26DWBXT-1.pdf 图集、导出 Excel、处理 Logo 图标）：
+pillow>=10.0
+pypdf>=4.0
+pypdfium2>=4.25
+openpyxl>=3.1
+
+# Windows 托盘支持（macOS 自动使用程序坞与主窗口，无需此包）：
+pystray>=0.19; sys_platform == "win32"
+
+# 以下为打包与开发期可选组件：
+# pyinstaller>=6.10     # 生成独立免装 .exe / macOS .app 时需要
+# rapidocr>=1.4         # 可选：离线 OCR 扫描件识别
+# onnxruntime>=1.18     # 可选：离线 OCR 运行时
+# sherpa-onnx>=1.10     # 可选：离线语音转文字引擎

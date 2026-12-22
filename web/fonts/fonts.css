@@ -1,0 +1,9 @@
+/* v5.8 随程序打包的界面字体：任何电脑上都用同一套字体，不依赖系统里装了什么。
+   拉丁字母和数字用 Inter，中文用思源黑体（Noto Sans SC）。授权见 字体授权-OFL.txt */
+@font-face{font-family:"TD Inter";src:url("/static/fonts/Inter-Regular.otf") format("opentype");font-weight:100 449;font-style:normal;font-display:swap;unicode-range:U+0000-2E7F}
+@font-face{font-family:"TD Inter";src:url("/static/fonts/Inter-Medium.otf") format("opentype");font-weight:450 549;font-style:normal;font-display:swap;unicode-range:U+0000-2E7F}
+@font-face{font-family:"TD Inter";src:url("/static/fonts/Inter-SemiBold.otf") format("opentype");font-weight:550 649;font-style:normal;font-display:swap;unicode-range:U+0000-2E7F}
+@font-face{font-family:"TD Inter";src:url("/static/fonts/Inter-Bold.otf") format("opentype");font-weight:650 1000;font-style:normal;font-display:swap;unicode-range:U+0000-2E7F}
+@font-face{font-family:"TD Sans SC";src:url("/static/fonts/NotoSansSC-Regular.otf") format("opentype");font-weight:100 449;font-style:normal;font-display:swap}
+@font-face{font-family:"TD Sans SC";src:url("/static/fonts/NotoSansSC-Medium.otf") format("opentype");font-weight:450 599;font-style:normal;font-display:swap}
+@font-face{font-family:"TD Sans SC";src:url("/static/fonts/NotoSansSC-Bold.otf") format("opentype");font-weight:600 1000;font-style:normal;font-display:swap}

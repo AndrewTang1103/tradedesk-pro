@@ -1,0 +1,44 @@
+{
+  "schemaVersion": 1,
+  "note": "一键回复的常用语素材。可由用户直接编辑本文件，修改后无需重启即可生效。",
+  "default_greeting": "Dear {name},",
+  "default_opening": "Thank you very much for your email. Please find our reply below.",
+  "default_closing": "Best regards,\nInquiryCRM Sales Team",
+  "templates": [
+    {
+      "id": "ack",
+      "label": "收到并确认",
+      "text": "Dear {name},\n\nThank you for your email. We have received your inquiry and our team is reviewing the details. We will revert with our offer shortly.\n\nBest regards,\nInquiryCRM Sales Team"
+    },
+    {
+      "id": "quote",
+      "label": "报价跟进",
+      "text": "Dear {name},\n\nThank you for your inquiry. Please find attached our quotation for the requested items, including specifications, quantity and delivery terms. Should you need any revision, please let us know.\n\nBest regards,\nInquiryCRM Sales Team"
+    },
+    {
+      "id": "docs",
+      "label": "索取资料",
+      "text": "Dear {name},\n\nThank you for your email. To prepare an accurate offer, could you please share the drawings / BOQ / technical specification and the required delivery schedule? We will revert promptly once received.\n\nBest regards,\nInquiryCRM Sales Team"
+    },
+    {
+      "id": "progress",
+      "label": "进度更新",
+      "text": "Dear {name},\n\nWe would like to update you on the current status of your project. Production and documentation are progressing as planned; the detailed schedule is attached for your reference. Please feel free to contact us for any clarification.\n\nBest regards,\nInquiryCRM Sales Team"
+    },
+    {
+      "id": "payment",
+      "label": "收付款确认",
+      "text": "Dear {name},\n\nWe confirm receipt of your payment and have updated our records accordingly. Please find the related statement attached. Kindly advise if any discrepancy is found.\n\nBest regards,\nInquiryCRM Sales Team"
+    },
+    {
+      "id": "zh_ack",
+      "label": "中文·收到确认",
+      "text": "{name} 您好：\n\n来邮已收到，我们正在核对相关内容，会尽快回复您。如需补充资料，也请随时告知。\n\n顺祝商祺\nInquiryCRM 业务团队"
+    },
+    {
+      "id": "zh_quote",
+      "label": "中文·报价跟进",
+      "text": "{name} 您好：\n\n感谢您的询盘，报价单已随邮件附上，包含规格、数量与交期条款。如需调整，请告知我们。\n\n顺祝商祺\nInquiryCRM 业务团队"
+    }
+  ]
+}

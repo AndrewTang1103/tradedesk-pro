@@ -1,0 +1,51 @@
+# 双平台构建：Windows x64 发行包 + macOS Apple Silicon (M系列芯片) .dmg / .zip
+# 用法：推送至 GitHub 后在 Actions 手动触发，或打 v* tag 自动触发。
+name: build-desktop
+
+on:
+  workflow_dispatch:
+  push:
+    tags: ['v*']
+
+jobs:
+  windows-x64:
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - name: 安装依赖与 PyInstaller
+        run: |
+          python -m pip install --upgrade pip
+          pip install -r requirements.txt pyinstaller
+      - name: 构建双端发行包 (Windows x64 + Mac M系列即装包)
+        run: python tools/build_releases.py
+      - name: 若带 Inno Setup 6 则编译 Setup 向导
+        shell: pwsh
+        run: |
+          if (Get-Command choco -ErrorAction SilentlyContinue) { choco install innosetup -y | Out-Null }
+          $iscc = "C:\Program Files (x86)\Inno Setup 6\ISCC.exe"
+          if (Test-Path $iscc) { & $iscc "deploy\installer\TradeDeskCRM.iss" }
+      - uses: actions/upload-artifact@v4
+        with:
+          name: TradeDeskCRM-v7.0.0-Windows-x64
+          path: dist/releases/*Windows-x64*
+
+  macos-apple-silicon:
+    runs-on: macos-14          # Apple Silicon (M1/M2/M3/M4 arm64) 原生构建机
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - name: 赋予脚本执行权限并构建 .app + .dmg + .zip
+        run: |
+          chmod +x build_mac.sh
+          ./build_mac.sh arm64
+      - uses: actions/upload-artifact@v4
+        with:
+          name: TradeDeskCRM-v7.0.0-macOS-AppleSilicon
+          path: |
+            dist/外贸工作台-Pro-v7.0.0-macOS-AppleSilicon-*.dmg
+            dist/外贸工作台-Pro-v7.0.0-macOS-AppleSilicon-*.zip

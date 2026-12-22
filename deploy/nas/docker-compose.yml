@@ -1,0 +1,35 @@
+# 外贸工作台 + OnlyOffice Docs，部署在极空间 NAS 的 Docker 里
+# 用法见同目录《极空间部署说明.md》。改动的只有带「← 改」的三行。
+services:
+  workbench:
+    image: python:3.12-slim
+    container_name: tradedesk
+    restart: unless-stopped
+    working_dir: /app
+    # 第一次启动会装读 PDF 的组件（需要 NAS 能上网），之后秒开
+    command: sh -c "pip install -q --disable-pip-version-check pypdf && python app.py --lan --port 8765"
+    environment:
+      - TZ=Asia/Shanghai
+      - PYTHONUNBUFFERED=1
+    ports:
+      - "8765:8765"
+    volumes:
+      - /tmp/zfsv3/sata1/你的账号/data/外贸工作台:/app            # ← 改：外贸工作台程序文件夹在 NAS 上的路径
+      - /tmp/zfsv3/sata1/你的账号/data/资料/多维/DUOWEI 客户:/clients   # ← 改：客户文件夹（极空间同步过来的那份）
+    depends_on:
+      - onlyoffice
+
+  onlyoffice:
+    image: onlyoffice/documentserver:latest
+    container_name: onlyoffice
+    restart: unless-stopped
+    environment:
+      - TZ=Asia/Shanghai
+      - JWT_ENABLED=true
+      - JWT_SECRET=换成一串只有你知道的长密码          # ← 改：工作台里「OnlyOffice 设置」填同一串
+      - ALLOW_PRIVATE_IP_ADDRESS=true               # 允许它从局域网里的工作台取文件
+    ports:
+      - "8090:80"
+    volumes:
+      - ./onlyoffice/data:/var/www/onlyoffice/Data
+      - ./onlyoffice/logs:/var/log/onlyoffice

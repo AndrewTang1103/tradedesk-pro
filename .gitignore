@@ -1,0 +1,41 @@
+# 私有运行数据与敏感凭据（严禁提交到仓库）
+data/
+config.json
+secrets.bin
+访问口令.txt
+.env
+.env.*
+*.db
+*.db-wal
+*.db-shm
+*.sqlite
+*.sqlite3
+logs/
+
+# 打包构建产物与大体积二进制文件
+外贸工作台.exe
+dist/
+build/
+release/
+*.exe
+*.dmg
+*.pkg
+*.zip
+*.icns
+models/
+assets/25DWBXT-1.pdf
+
+# Python / Node / 系统缓存与临时文件
+__pycache__/
+*.py[cod]
+*$py.class
+.pytest_cache/
+node_modules/
+.DS_Store
+Thumbs.db
+*.tmp
+*.bak
+_pv_new.js.txt
+_p7.js.txt
+_p8.js.txt
+_dbg.spec

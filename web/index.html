@@ -1,0 +1,1085 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="referrer" content="strict-origin-when-cross-origin">
+<title>外贸工作台</title>
+<link rel="icon" type="image/png" href="/static/logo.png">
+<link rel="preload" href="/static/fonts/NotoSansSC-Regular.otf" as="font" type="font/otf" crossorigin>
+<link rel="stylesheet" href="/static/fonts/fonts.css">
+<link rel="stylesheet" href="/static/style.css">
+<link rel="stylesheet" href="/static/dark.css">
+<link rel="stylesheet" href="/static/polish.css">
+<link rel="stylesheet" href="/static/apple.css">
+<link rel="stylesheet" href="/static/vendor/event-calendar.min.css">
+<link rel="stylesheet" href="/static/workbench_v7.css">
+<script src="/static/theme.js"></script>
+</head>
+<body>
+<div class="app">
+  <aside class="sidebar">
+    <div class="brand">
+      <div class="brand-mark"><img src="/static/logo.png" alt="InquiryCRM"></div>
+      <div>
+        <div class="brand-name">外贸工作台</div>
+        <div class="brand-sub">询盘到回款，一条线</div>
+      </div>
+    </div>
+    <nav class="nav" id="nav">
+      <button class="nav-item active" data-view="today"><span class="ni">◎</span>今日工作台</button>
+      <button class="nav-item" data-view="todos"><span class="ni">✓</span>待办与日程<span class="badge" id="navTodos"></span></button>
+      <button class="nav-item" data-view="calendar"><span class="ni">▦</span>日程日历</button>
+      <button class="nav-item" data-view="notes"><span class="ni">✎</span>便签</button>
+      <button class="nav-item" data-view="skills"><span class="ni">✦</span>技能中心</button>
+      <div class="nav-group">报价与装箱</div>
+      <button class="nav-item" data-view="quotation"><span class="ni">¥</span>自动报价</button>
+      <button class="nav-item" data-view="approvals"><span class="ni">✓</span>报价审批<span class="badge" id="navApprovals"></span></button>
+      <button class="nav-item" data-view="profiles"><span class="ni">▦</span>版型库</button>
+      <button class="nav-item" data-view="packing"><span class="ni">◫</span>装箱核算</button>
+      <div class="nav-group">询盘与客户</div>
+      <button class="nav-item" data-view="inquiries"><span class="ni">✉</span>询盘收件箱<span class="badge" id="navPending"></span></button>
+      <button class="nav-item" data-view="maildigest"><span class="ni">▦</span>邮件整编<span class="badge" id="navDigest"></span></button>
+      <button class="nav-item" data-view="customers"><span class="ni">◉</span>客户 360</button>
+      <button class="nav-item" data-view="sea"><span class="ni">≋</span>客户公海池</button>
+      <button class="nav-item" data-view="visits"><span class="ni">◈</span>客户拜访</button>
+      <button class="nav-item" data-view="samples"><span class="ni">◈</span>寄样与快递</button>
+      <button class="nav-item" data-view="pipeline"><span class="ni">▥</span>商机管道</button>
+      <button class="nav-item" data-view="dedupe"><span class="ni">⧉</span>客户查重与合并<span class="badge" id="navDedupe"></span></button>
+      <button class="nav-item" data-view="dashboard"><span class="ni">◍</span>客户地图与统计</button>
+      <div class="nav-group">合同与回款</div>
+      <button class="nav-item" data-view="payments"><span class="ni">◫</span>合同与收款</button>
+      <button class="nav-item" data-view="bi"><span class="ni">▦</span>经营 BI 报表</button>
+      <button class="nav-item" data-view="records"><span class="ni">▣</span>历史台账</button>
+      <div class="nav-group">资料</div>
+      <button class="nav-item" data-view="documents"><span class="ni">▤</span>文档中心<span class="badge" id="navDocs"></span></button>
+      <button class="nav-item" data-view="knowledge"><span class="ni">✧</span>项目知识树</button>
+      <button class="nav-item" data-view="links"><span class="ni">↗</span>网站导航</button>
+      <div class="nav-group">系统</div>
+      <button class="nav-item" data-view="custom"><span class="ni">☰</span>分类与字段</button>
+      <button class="nav-item" data-view="accounts"><span class="ni">☺</span>账号与权限</button>
+      <button class="nav-item" data-view="commercial"><span class="ni">◈</span>商业部署与授权</button>
+      <button class="nav-item" data-view="settings"><span class="ni">⚙</span>系统设置</button>
+      <button class="nav-item" data-view="logs"><span class="ni">≡</span>运行日志</button>
+    </nav>
+    <div class="side-foot">
+      <div class="sync-card">
+        <div class="sync-title"><span class="dot" id="syncDot"></span><span id="syncTitle">邮箱同步</span></div>
+        <div class="sync-sub" id="syncSub">等待首次同步…</div>
+        <button class="btn btn-primary btn-block" id="sideSync">立即同步邮箱</button>
+      </div>
+      <div class="side-note">仅本机 127.0.0.1 · 数据不出内网</div>
+    </div>
+  </aside>
+
+  <main class="main">
+    <header class="topbar">
+      <div>
+        <h1 id="viewTitle">概览</h1>
+        <div class="crumb" id="viewCrumb">询盘自动化工作台</div>
+      </div>
+      <div class="top-actions">
+        <div class="global-search">
+          <input type="search" id="globalSearch" class="input" placeholder="搜索邮件、客户、附件、待办…" autocomplete="off">
+          <div class="gs-results" id="globalResults"></div>
+        </div>
+        <div class="conn-pill" id="connPill"><span class="dot"></span><span>检查中…</span></div>
+        <div class="v7-quick-menu" id="topQuickMenu">
+          <button type="button" class="btn btn-sm" id="btnQuickTrigger" title="快捷作业菜单" aria-label="快捷作业菜单">快捷作业 ▾</button>
+          <div class="v7-qm-drop" role="menu">
+            <button type="button" class="v7-qm-item" data-qm-view="quotation" data-qm-sub="builder"><span class="v7-qm-row"><b>新建自动报价</b><kbd class="v7-kbd">Alt+3</kbd></span><span>版型算价与报价单导出</span></button>
+            <button type="button" class="v7-qm-item" data-qm-view="quotation" data-qm-sub="formulas"><b>报价公式配置</b><span>公式参数、查表与沙盒验证</span></button>
+            <button type="button" class="v7-qm-item" data-qm-view="profiles" data-qm-sub="catalog"><span class="v7-qm-row"><b>独立版型库</b><kbd class="v7-kbd">Alt+4</kbd></span><span>检索版型、编辑并复制板型图</span></button>
+            <button type="button" class="v7-qm-item" data-qm-view="packing" data-qm-sub="calculator"><span class="v7-qm-row"><b>集装箱配柜核算</b><kbd class="v7-kbd">Alt+5</kbd></span><span>20GP / 40HQ 托盘排柜图</span></button>
+          </div>
+        </div>
+        <span class="user-chip" id="userChip" hidden></span>
+        <button class="btn btn-icon" id="topTheme" title="切换浅色 / 深色 (Alt+D)" aria-label="切换浅色 / 深色 (Alt+D)">◐</button>
+        <button class="btn btn-icon" id="topTour" title="新手引导：两分钟认识这个工作台" aria-label="新手引导">?</button>
+        <button class="btn" id="topRefresh">刷新</button>
+        <button class="btn btn-primary btn-upload-main" id="topUpload">⬆ 上传文档</button>
+        <button class="btn" id="topSync">同步邮箱</button>
+      </div>
+    </header>
+
+    <!-- 应用内多标签：同一窗口并行处理多个客户 / 订单 / 视图 -->
+    <div class="tabbar" id="tabbar">
+      <div class="tabbar-list" id="tabbarList" role="tablist"></div>
+      <button class="tabbar-new" id="tabNew" title="新建标签（也可在列表行上按住 Ctrl/⌘ 点击）" aria-label="新建标签">＋</button>
+    </div>
+
+    <div class="content">
+      <!-- 今日工作台 · P0/P1/P2 三幕式聚焦工作流 -->
+      <section class="view active" id="view-today">
+        <div id="tdNewsTicker"></div>
+
+        <!-- 第一幕 P0：首屏焦点指挥舱 + 3项核心日脉搏 -->
+        <div class="v7-td-hero" id="tdActHero" data-td-act="hero">
+          <div class="v7-td-focus" id="tdFocusCard" data-v7-parallax="0.03">
+            <div class="td-hello" id="tdHello"></div>
+            <div id="tdFocusMain"></div>
+            <div class="v7-wf-bar" id="tdQuickFlow"></div>
+          </div>
+          <div class="v7-td-kpi-col">
+            <div class="v7-td-kpi3" id="tdCards"></div>
+            <div class="v7-td-meta-strip" id="tdMoreMeta">
+              <span id="tdMetaText">经营概览加载中…</span>
+              <button type="button" class="link" id="btnTdToggleMore">展开日程与经营概览 ▾</button>
+            </div>
+          </div>
+        </div>
+
+        <!-- 吸顶滚动叙事导航条 -->
+        <div class="v7-story-dock" id="tdStoryDock">
+          <div class="v7-pill-tabs" id="tdDockTabs" role="tablist">
+            <span class="v7-pill-glider" aria-hidden="true"></span>
+            <button type="button" class="v7-pill-btn on" data-act="hero">1. 晨间焦点</button>
+            <button type="button" class="v7-pill-btn" data-act="work">2. 马上处理</button>
+            <button type="button" class="v7-pill-btn" data-act="news">3. 全球外贸资讯</button>
+          </div>
+          <div class="head-actions">
+            <button type="button" class="btn btn-sm" id="btnTdDockWeek">日程日历</button>
+            <button type="button" class="btn btn-sm btn-primary" data-dock-quote="1">+ 新建自动报价</button>
+          </div>
+        </div>
+
+        <!-- 第二幕 P1：马上处理双栏聚焦台 -->
+        <div class="v7-td-work v7-reveal" id="tdActWork" data-td-act="work">
+          <div class="panel v7-td-work-main">
+            <div class="panel-head" style="margin-bottom:10px">
+              <div class="v7-pill-tabs" id="tdWorkTabs" role="tablist">
+                <span class="v7-pill-glider" aria-hidden="true"></span>
+                <button type="button" class="v7-pill-btn on" data-td-tab="inq">该回的询盘 <small id="tdCntInq"></small></button>
+                <button type="button" class="v7-pill-btn" data-td-tab="do">今日待办 <small id="tdCntDo"></small></button>
+                <button type="button" class="v7-pill-btn" data-td-tab="stall">停滞客户 <small id="tdCntStall"></small></button>
+              </div>
+              <button type="button" class="link" id="tdWorkMoreLink" data-goto="inquiries">全部询盘 →</button>
+            </div>
+            <div class="v7-td-pane on" id="tdPaneInq"><div id="tdInq"></div></div>
+            <div class="v7-td-pane" id="tdPaneDo"><div id="tdDo"></div></div>
+            <div class="v7-td-pane" id="tdPaneStall">
+              <div class="hint" id="tdStallHint" style="margin-bottom:8px"></div>
+              <div id="tdStall"></div>
+            </div>
+          </div>
+
+          <div class="v7-td-work-side">
+            <div class="panel">
+              <div class="panel-head"><h2>7 天内回款与最近到账</h2><button class="link" data-goto="payments">合同与收款 →</button></div>
+              <div id="tdPay"></div>
+            </div>
+            <div class="panel v7-td-more-panel" id="tdMorePanel">
+              <div class="panel-head">
+                <div><h2>日程与经营概览</h2><span class="hint" id="tdWeekBrief">点击展开周历 / 月历与次要指标</span></div>
+                <button type="button" class="btn btn-sm" id="btnTdWeekToggle">展开 ▾</button>
+              </div>
+              <div class="v7-mask-panel" id="tdMoreMask">
+                <div class="v7-mask-inner">
+                  <div class="v7-td-sec3" id="tdSecondaryCards"></div>
+                  <div id="tdWeek"></div>
+                </div>
+              </div>
+            </div>
+          </div>
+        </div>
+
+        <!-- 第三幕 P2：外贸与全球实时资讯区 -->
+        <div class="v7-reveal" id="tdActNews" data-td-act="news">
+          <div id="tdNewsHub"></div>
+        </div>
+      </section>
+
+      <section class="view" id="view-quotation"><div id="qtBox"></div></section>
+      <section class="view" id="view-profiles"><div id="profHubBox"></div></section>
+      <section class="view" id="view-packing"><div id="pkBox"></div></section>
+      <section class="view" id="view-sea"><div id="seaBox"></div></section>
+      <section class="view" id="view-visits"><div id="visitsBox"></div></section>
+      <section class="view" id="view-samples"><div id="smpBox"></div></section>
+      <section class="view" id="view-approvals"><div id="aprBox"></div></section>
+      <section class="view" id="view-bi"><div id="biBox"></div></section>
+      <section class="view" id="view-commercial"><div id="comBox"></div></section>
+
+      <!-- 概览 -->
+      <section class="view" id="view-dashboard">
+        <div class="stat-grid" id="statGrid"></div>
+        <div class="doc-quick">
+          <div class="dq-icon">⬆</div>
+          <div class="dq-txt"><b>上传项目文档</b><span>合同 / 凭证 / 对账单 / 图纸，拖进来即自动归档并解析要点</span></div>
+          <button class="btn btn-sm" id="btnQuickUpload">选择文件</button>
+          <button class="link" data-goto="documents">进入文档中心 →</button>
+        </div>
+        <div class="panel" id="geoPanel">
+          <div class="panel-head">
+            <h2>全球客户与在途货 <span class="hint" id="geoMeta"></span></h2>
+            <div class="head-actions">
+              <select class="select" id="geoMode">
+                <option value="earth">地球（航线与在途货）</option>
+                <option value="map">平面地图（高德）</option>
+                <option value="list">国家清单</option>
+              </select>
+              <button class="btn btn-sm" id="btnBlArchive" title="按客户汇总的全部提单和上传记录">提单档案</button>
+              <button class="btn btn-sm" id="btnGeoReload">刷新</button>
+            </div>
+          </div>
+          <div id="geoBox" class="geo-box"><div class="hint">正在统计客户分布…</div></div>
+        </div>
+        <div class="panel">
+          <div class="panel-head">
+            <h2>今日邮件简报 · 需要回复的客户邮件</h2>
+            <div class="head-actions">
+              <span class="hint" id="intelHint"></span>
+              <button class="btn btn-sm" id="btnDigestRun">立即整理今日邮件</button>
+              <button class="link" data-goto="todos">进入待办中心 →</button>
+            </div>
+          </div>
+          <div id="digestBox" class="digest-box"></div>
+        </div>
+        <div class="grid-2">
+          <div class="panel v7-ed-panel">
+            <div class="panel-head"><h2>近 30 天询盘趋势</h2><span class="hint">按收件日期统计</span></div>
+            <div class="chart-wrap" id="trendChart"></div>
+          </div>
+          <div class="panel v7-ed-panel">
+            <div class="panel-head"><h2>客户来源国家 / 地区</h2><span class="hint">自动识别</span></div>
+            <div id="countryList" class="rank-list"></div>
+          </div>
+        </div>
+        <div class="grid-2">
+          <div class="panel v7-ed-panel">
+            <div class="panel-head"><h2>高频产品关键词</h2><span class="hint">用于询盘识别优化</span></div>
+            <div id="productList" class="rank-list"></div>
+          </div>
+          <div class="panel v7-ed-panel">
+            <div class="panel-head"><h2>同步状态</h2><span class="hint">双通道 · <button class="link" type="button" onclick="window.tdNetDiag && tdNetDiag()">同步失败？网络诊断</button></span></div>
+            <div id="syncPanel" class="sync-panel"></div>
+          </div>
+        </div>
+        <div class="panel">
+          <div class="panel-head"><h2>最新询盘</h2><button class="link" data-goto="inquiries">查看全部 →</button></div>
+          <div class="table-wrap"><table class="table" id="recentTable"></table></div>
+        </div>
+      </section>
+
+      <!-- 待办与日程 · 引导式聚焦视图 -->
+      <section class="view" id="view-todos">
+        <div id="todoFocusDeck"></div>
+        <div class="v7-cust-bar v7-todo-bar">
+          <div class="v7-todo-left">
+            <div class="v7-pill-tabs" id="todoQuickTabs" role="tablist">
+              <span class="v7-pill-glider" aria-hidden="true"></span>
+              <button type="button" class="v7-pill-btn on" data-tq="open">待处理</button>
+              <button type="button" class="v7-pill-btn" data-tq="today">今日与逾期</button>
+              <button type="button" class="v7-pill-btn" data-tq="week">未来 7 天</button>
+              <button type="button" class="v7-pill-btn" data-tq="done">已完成</button>
+              <button type="button" class="v7-pill-btn" data-tq="all">全部</button>
+            </div>
+            <div class="v7-todo-search">
+              <input type="search" id="tQuery" class="input" placeholder="搜索任务 / 客户 / 邮箱 / 简述…">
+              <button class="btn btn-primary" id="btnTSearch">查询</button>
+            </div>
+          </div>
+          <div class="v7-cust-tools">
+            <div class="v7-pill-tabs" id="todoViewTabs" role="tablist">
+              <span class="v7-pill-glider" aria-hidden="true"></span>
+              <button type="button" class="v7-pill-btn on" data-tmode="cards">引导卡片</button>
+              <button type="button" class="v7-pill-btn" data-tmode="table">表格视图</button>
+            </div>
+            <button type="button" class="btn btn-sm" id="btnTodoGoMonth" title="在日程日历中查看整月排期">月历视图 ▦</button>
+            <button type="button" class="btn btn-sm" id="btnTodoAdv" aria-expanded="false">筛选 <span class="badge" id="todoAdvBadge"></span>▾</button>
+            <button type="button" class="btn btn-primary" id="btnAddTodo">+ 手动待办</button>
+            <div class="v7-quick-menu" id="todoMoreMenu">
+              <button type="button" class="btn btn-sm" id="btnTodoMoreTrigger" aria-label="更多待办与导出操作">整理与导出 ▾</button>
+              <div class="v7-qm-drop" role="menu">
+                <button type="button" class="v7-qm-item" id="btnDailyRun" style="font-weight:600">立即整理今日邮件</button>
+                <a class="v7-qm-item" href="/api/todos.ics" download style="text-decoration:none"><b>导出 Outlook 任务 (.ics)</b><span>导入本地桌面任务清单</span></a>
+                <a class="v7-qm-item" href="/api/todos.ics?kind=event" download style="text-decoration:none"><b>导出日历提醒 (.ics)</b><span>导入 Outlook / Apple 日历</span></a>
+                <button type="button" class="v7-qm-item" id="btnTodoXlsx"><b>导出待办 Excel</b><span>生成完整格式工作簿</span></button>
+                <button type="button" class="v7-qm-item" id="btnTodoCsv"><b>导出待办 CSV</b><span>轻量化纯文本清单</span></button>
+                <button type="button" class="v7-qm-item" id="btnCopyDigest"><b>复制今日简报</b><span>一键复制到剪贴板</span></button>
+                <button type="button" class="v7-qm-item" id="btnPushDigest"><b>推送简报到 Webhook</b><span>同步发往企业微信 / 钉钉</span></button>
+              </div>
+            </div>
+          </div>
+        </div>
+        <div class="hint push-state" id="pushDigestState" role="status" aria-live="polite"></div>
+        <div class="v7-mask-panel" id="todoAdvPanel">
+          <div class="v7-mask-inner">
+            <div class="v7-adv-filters">
+              <select id="tStatus" class="select"><option value="">全部状态</option><option value="open" selected>待办</option><option value="done">已完成</option><option value="ignored">已忽略</option></select>
+              <select id="tPriority" class="select"><option value="">全部优先级</option><option value="urgent">紧急</option><option value="high">高</option><option value="normal">普通</option><option value="low">低</option></select>
+              <select id="tLevel" class="select"><option value="">全部客户级别</option><option value="A">A 重点客户</option><option value="B">B 常规客户</option><option value="C">C 观察客户</option></select>
+              <select id="tDue" class="select"><option value="">全部到期</option><option value="today">今日及逾期</option><option value="week">未来 7 天</option></select>
+              <button type="button" class="btn btn-sm" id="btnTodoAdvReset">重置条件</button>
+            </div>
+          </div>
+        </div>
+        <div id="todoGuidedBox"></div>
+        <div class="panel" id="todoTableWrap" hidden>
+          <div class="table-wrap"><table class="table" id="todoTable"></table></div>
+          <div class="pager"><span id="todoCount"></span><span class="hint" id="todoStats"></span></div>
+        </div>
+        <div class="panel v7-digest-card" id="todoDigestCard">
+          <div class="panel-head">
+            <div><h2>每日邮件简报</h2><span class="hint" id="digestMeta"></span></div>
+            <div class="head-actions">
+              <button type="button" class="btn btn-sm" id="btnDigestQuickRun">重新整理</button>
+              <button type="button" class="btn btn-sm" id="btnDigestQuickCopy">复制</button>
+              <button type="button" class="btn btn-sm" id="btnDigestToggle" aria-expanded="false">展开全文 ▾</button>
+            </div>
+          </div>
+          <div class="v7-mask-panel" id="todoDigestMask">
+            <div class="v7-mask-inner"><pre class="digest-pre" id="digestFull"></pre></div>
+          </div>
+        </div>
+      </section>
+
+      <!-- 询盘 -->
+      <section class="view" id="view-inquiries">
+        <div class="panel">
+          <div class="filters">
+            <input type="search" id="fQuery" class="input" placeholder="搜索主题 / 发件人 / 公司 / 正文…">
+            <select id="fStatus" class="select"><option value="">全部状态</option><option value="new">待处理</option><option value="processing">跟进中</option><option value="quoted">已报价</option><option value="closed">已成交/关闭</option><option value="junk">无效</option><option value="archived">归档</option></select>
+            <select id="fSource" class="select"><option value="">全部来源</option><option value="imap">IMAP 实时</option><option value="local">邮箱大师缓存</option></select>
+            <select id="fCountry" class="select"><option value="">全部国家</option></select>
+            <select id="fDays" class="select"><option value="">全部时间</option><option value="7">近 7 天</option><option value="30">近 30 天</option><option value="90">近 90 天</option><option value="365">近一年</option></select>
+            <label class="chk"><input type="checkbox" id="fAtt"> 仅含附件</label>
+            <select id="fOnly" class="select"><option value="inquiry">仅询盘</option><option value="all">全部邮件</option></select>
+            <button class="btn btn-primary" id="btnSearch">查询</button>
+            <button class="btn" id="btnExport">导出 CSV</button>
+          </div>
+          <div id="inqFeed" class="v7-inq-feed"></div>
+          <div class="table-wrap" id="inqTableWrap"><table class="table" id="inqTable"></table></div>
+          <div class="pager"><span id="inqCount"></span><div><button class="btn btn-sm" id="prevPage">上一页</button><span id="pageInfo" class="page-info"></span><button class="btn btn-sm" id="nextPage">下一页</button></div></div>
+        </div>
+      </section>
+
+      <!-- 邮件整编：按项目 / 公司分组，组内按类别分节 -->
+      <section class="view" id="view-maildigest">
+        <div class="panel">
+          <div class="panel-head"><h2>逐封通读后的分组整编</h2><span class="hint" id="mdGenerated"></span></div>
+          <div class="md-stats" id="mdStats"></div>
+          <div class="filters">
+            <input type="search" id="mdQuery" class="input" placeholder="搜索主题 / 发件人 / 简述 / 分组名…">
+            <select id="mdCat" class="select"><option value="">全部类别</option><option value="inquiry">仅真正询盘</option><option value="transactional">仅事务性邮件</option><option value="other">仅其他往来</option></select>
+            <select id="mdType" class="select"><option value="">项目 + 公司</option><option value="project">仅项目分组</option><option value="company">仅公司分组</option></select>
+            <label class="chk"><input type="checkbox" id="mdReviewed"> 仅人工复核</label>
+            <button class="btn btn-primary" id="mdSearch">筛选</button>
+            <button class="btn" id="mdExpand">展开全部</button>
+            <button class="btn" id="mdCollapse">收起全部</button>
+          </div>
+          <div class="md-exports">
+            <button class="btn" id="mdXlsx">导出分组 Excel</button>
+            <button class="btn" id="mdHtml">导出 HTML 报告</button>
+            <button class="btn" id="mdMarkdown">导出 Markdown</button>
+            <button class="btn" id="mdRebuild">按当前规则重新整编</button>
+            <span class="hint" id="mdHint">广告 / 营销 / 系统通知邮件已直接忽略，不出现在下方结果中。</span>
+          </div>
+        </div>
+        <div id="mdGroups"></div>
+      </section>
+
+      <!-- 客户 -->
+      <section class="view" id="view-customers">
+        <div class="v7-cust-bar">
+          <div class="v7-cust-search">
+            <input type="search" id="cQuery" class="input" placeholder="搜索公司 / 联系人 / 邮箱 / 国家…">
+            <button class="btn btn-primary" id="btnCSearch">查询</button>
+          </div>
+          <div class="v7-cust-tools">
+            <div class="v7-pill-tabs" id="custViewTabs" role="tablist">
+              <span class="v7-pill-glider" aria-hidden="true"></span>
+              <button type="button" class="v7-pill-btn on" data-cust-mode="cards">卡片视图</button>
+              <button type="button" class="v7-pill-btn" data-cust-mode="table">表格视图</button>
+            </div>
+            <button type="button" class="btn btn-sm" id="btnCustVisited">有过拜访</button>
+            <button type="button" class="btn btn-sm" id="btnCustAdv" aria-expanded="false">高级筛选 <span class="badge" id="custAdvBadge"></span>▾</button>
+            <button type="button" class="btn btn-primary" id="btnAddCustomer">+ 新建客户</button>
+            <div class="v7-quick-menu" id="custMoreMenu">
+              <button type="button" class="btn btn-sm" id="btnCustMoreTrigger" aria-label="更多客户操作">更多操作 ▾</button>
+              <div class="v7-qm-drop" role="menu">
+                <button type="button" class="v7-qm-item" id="btnDiscover" title="扫描全部邮件，按公司归组、清洗、去重、分类，勾选后进库"><b>从邮箱发现客户</b><span>自动从往来邮件提取建档</span></button>
+                <button type="button" class="v7-qm-item" id="btnImportXlsx" title="导入 .xlsx / .csv 客户表，自动认列、清洗、去重"><b>从 Excel 导入</b><span>批量导入并清洗去重</span></button>
+                <button type="button" class="v7-qm-item" id="btnExportXlsx"><b>导出客户 Excel</b><span>按当前筛选导出台账</span></button>
+                <button type="button" class="v7-qm-item" id="btnAutoLevel"><b>按活跃度刷新级别</b><span>自动重算 A/B/C 重点级别</span></button>
+                <button type="button" class="v7-qm-item" id="btnCustClean" title="扫描空档案 / 重复客户，批量清理（软删除，可恢复）"><b>清理重复或空档案…</b><span>软删除可从回收站找回</span></button>
+              </div>
+            </div>
+          </div>
+        </div>
+        <div class="v7-mask-panel" id="custAdvPanel">
+          <div class="v7-mask-inner">
+            <div class="v7-adv-filters">
+              <select id="cLevel" class="select"><option value="">全部级别</option><option value="A">A 重点客户</option><option value="B">B 常规客户</option><option value="C">C 观察客户</option></select>
+              <select id="cType" class="select"><option value="">全部类型</option><option value="buyer">终端客户</option><option value="distributor">贸易商/经销商</option><option value="contractor">承包商/设计院</option><option value="logistics">物流/货代</option><option value="supplier">供应商</option><option value="service">服务机构</option><option value="unknown">待判定</option></select>
+              <select id="cStage" class="select"><option value="">全部阶段</option><option value="lead">线索</option><option value="contacted">已联系</option><option value="quoted">已报价</option><option value="sample">样品/打样</option><option value="contract">合同</option><option value="won">成交</option><option value="lost">流失</option></select>
+              <select id="cCat" class="select"><option value="">全部分类</option></select>
+              <select id="cCountry" class="select"><option value="">全部国家</option></select>
+              <button type="button" class="btn btn-sm" id="btnCustAdvReset">重置条件</button>
+            </div>
+          </div>
+        </div>
+        <div class="v7-card-grid" id="custCardGrid"></div>
+        <div class="panel" id="custTableWrap" hidden>
+          <div class="table-wrap"><table class="table" id="custTable"></table></div>
+        </div>
+      </section>
+
+      <!-- 商机管道（Deals） -->
+      <section class="view" id="view-pipeline">
+        <div id="dealsKpiStrip"></div>
+        <div class="v7-pipe-head panel">
+          <div class="panel-head">
+            <div><h2>商机漏斗与金额预测</h2><span class="hint" id="pipelineMeta"></span></div>
+            <div class="head-actions">
+              <button type="button" class="btn btn-sm btn-primary" id="btnDealNew">+ 新建商机</button>
+              <button type="button" class="btn btn-sm" id="btnDealSyncSeed">从客户同步商机</button>
+              <a class="btn btn-sm" id="btnDealExport" href="/api/deals/export.xlsx">导出台账</a>
+              <button type="button" class="btn btn-sm" id="btnPipelineRefresh">刷新</button>
+            </div>
+          </div>
+          <div id="pipeToolbar"></div>
+          <div id="pipeStagesBar"></div>
+        </div>
+        <div class="v7-pipe-track" id="kanban"></div>
+        <div class="panel" id="dealsTableWrap" hidden></div>
+      </section>
+
+      <!-- 去重复核 -->
+      <section class="view" id="view-dedupe">
+        <div class="panel">
+          <div class="panel-head"><h2>客户交叉检索与去重复核</h2><span class="hint">扫描只读 · 合并需人工确认 · 可撤销</span></div>
+          <div class="filters">
+            <button class="btn btn-primary" id="btnDedupeScan">扫描重复候选</button>
+            <button class="btn" id="btnClassify">重新判定客户 / 物流公司</button>
+            <button class="btn" id="btnRefreshMerge">刷新合并记录</button>
+            <span class="hint" id="dedupeMeta"></span>
+          </div>
+          <div id="dedupeList" class="cand-list"></div>
+        </div>
+        <div class="panel">
+          <div class="panel-head"><h2>合并记录</h2><span class="hint">被合并客户保留为 merged，未物理删除</span></div>
+          <div id="mergeLogs"></div>
+        </div>
+      </section>
+
+      <!-- 项目知识树 -->
+      <section class="view" id="view-knowledge">
+        <div class="knowledge-grid">
+          <div class="panel">
+            <div class="panel-head"><h2>项目</h2><button class="btn btn-sm btn-primary" id="btnNewProject">+ 新建</button></div>
+            <div id="projectList" class="proj-list"></div>
+            <div class="sec-title">上传项目文本</div>
+            <label class="upload-box">
+              <input type="file" id="fileInput" multiple>
+              <span id="uploadHint">点击选择或拖入 txt / md / docx / xlsx / pdf（≤20MB）</span>
+            </label>
+            <div class="hint" style="margin-top:8px">这里用于把文本解析成知识树节点（需先选项目）。只想归档合同 / 凭证 / 扫描件？<button class="link" data-goto="documents">去文档中心上传 →</button></div>
+            <div class="sec-title">项目文档</div>
+            <div id="docList" class="doc-list"></div>
+          </div>
+          <div>
+            <div class="panel">
+              <div class="panel-head">
+                <h2 id="projTitle">项目知识树</h2>
+                <div class="head-actions">
+                  <select id="viewMode" class="select"><option value="tree">树形大纲</option><option value="mind">可编辑导图</option><option value="graph">关系图</option><option value="mermaid">Mermaid 图</option></select>
+                  <select id="mermaidKind" class="select"><option value="mindmap">思维导图</option><option value="flowchart">流程图</option><option value="gantt">甘特图</option></select>
+                  <button class="btn btn-sm" id="btnAddRootNode">+ 节点</button>
+                  <button class="btn btn-sm" id="btnExportObsidian">Obsidian 包</button>
+                  <button class="btn btn-sm" id="btnExportMd">Markdown</button>
+                  <button class="btn btn-sm" id="btnExportJson">JSON</button>
+                </div>
+              </div>
+              <div class="map-toolbar" id="mapToolbar" hidden>
+                <button type="button" class="btn btn-sm" data-map="child">+ 子节点</button>
+                <button type="button" class="btn btn-sm" data-map="sibling">+ 同级</button>
+                <button type="button" class="btn btn-sm" data-map="edit">重命名</button>
+                <button type="button" class="btn btn-sm btn-danger" data-map="remove">删除</button>
+                <span class="mt-sep"></span>
+                <button type="button" class="btn btn-sm" data-map="out">缩小</button>
+                <button type="button" class="btn btn-sm" data-map="center">居中</button>
+                <button type="button" class="btn btn-sm" data-map="in">放大</button>
+                <span class="mt-hint" id="mapHint">双击节点改名 · Tab 加子节点 · Enter 加同级 · 直接拖动可换父级</span>
+                <button type="button" class="btn btn-sm btn-primary" data-map="save">保存</button>
+                <span class="mt-state" id="mapState"></span>
+              </div>
+              <div id="treeArea" class="tree-area"><div class="empty">请先选择或新建一个项目</div></div>
+            </div>
+            <div class="panel" id="draftPanel" style="display:none">
+              <div class="panel-head"><h2>节点草案 · 预览确认后入库</h2>
+                <div class="head-actions"><span class="hint" id="draftMeta"></span><button class="btn btn-primary btn-sm" id="btnCommitDraft">确认入库</button><button class="btn btn-sm" id="btnDiscardDraft">放弃</button></div>
+              </div>
+              <div id="draftList" class="draft-list"></div>
+            </div>
+            <div class="panel" id="nodePanel" style="display:none">
+              <div class="panel-head"><h2>节点编辑 <span class="hint" id="nodeIdHint"></span></h2><button class="icon-btn" id="btnCloseNode" aria-label="关闭节点编辑" title="关闭">✕</button></div>
+              <div class="form">
+                <label class="field"><span>标题</span><input class="input" id="nTitle"></label>
+                <div class="form-row">
+                  <label class="field"><span>类型</span><select class="select" id="nType"></select></label>
+                  <label class="field"><span>状态</span><select class="select" id="nStatus"><option value="open">待办</option><option value="doing">进行中</option><option value="done">完成</option><option value="blocked">受阻</option></select></label>
+                </div>
+                <div class="form-row">
+                  <label class="field"><span>负责人</span><input class="input" id="nOwner"></label>
+                  <label class="field"><span>优先级</span><select class="select" id="nPriority"><option value="normal">普通</option><option value="high">高</option><option value="urgent">紧急</option><option value="low">低</option></select></label>
+                </div>
+                <div class="form-row">
+                  <label class="field"><span>开始日期</span><input class="input" id="nStart" type="date"></label>
+                  <label class="field"><span>截止日期</span><input class="input" id="nDue" type="date"></label>
+                </div>
+                <label class="field"><span>正文（支持 [[节点标题]] 双向链接）</span><textarea class="input textarea" id="nContent" rows="5"></textarea></label>
+                <div id="nBacklinks" class="hint"></div>
+                <div class="form-actions">
+                  <button class="btn btn-primary btn-sm" id="btnSaveNode">保存节点</button>
+                  <button class="btn btn-sm" id="btnAddChild">添加子节点</button>
+                  <button class="btn btn-sm" id="btnDeleteNode">删除节点</button>
+                </div>
+              </div>
+            </div>
+          </div>
+        </div>
+      </section>
+
+      <!-- 附件 -->
+      <!-- 文档中心 -->
+      <section class="view" id="view-documents">
+        <div class="doc-tabs" role="tablist" aria-label="资料类型">
+          <button class="doc-tab on" data-docpane="fil" role="tab" aria-selected="true">客户文件夹<span class="doc-tab-n" id="filTabCount"></span></button>
+          <button class="doc-tab" data-docpane="doc" role="tab" aria-selected="false">零散上传<span class="doc-tab-n" id="docTabCount"></span></button>
+          <button class="doc-tab" data-docpane="att" role="tab" aria-selected="false">邮件附件<span class="doc-tab-n" id="attTabCount"></span></button>
+          <button class="doc-tab" data-docpane="trash" role="tab" aria-selected="false">回收站<span class="doc-tab-n" id="trashTabCount"></span></button>
+          <span class="doc-tabs-hint">客户文件夹按 客户 → 项目 → 4P1O → 类型 分抽屉；零散上传放不属于客户文件夹的东西</span>
+        </div>
+
+        <div id="docPaneFil"></div>
+        <div id="docPaneDoc" hidden>
+        <div class="doc-hero">
+          <div class="doc-hero-txt">
+            <h2>上传并归档文档</h2>
+            <p>合同原件 / 扫描件、付款凭证、对账单、报价单、图纸、识别结果与统计报表。
+               支持拖拽多个文件，无需先建项目；按「年月 / 客户或项目 / 分类」自动归档，原件只读保留。</p>
+          </div>
+          <div class="doc-hero-stat"><b id="docTotalNum">0</b><span>已归档文档</span></div>
+          <button class="btn btn-primary" id="btnDocUpload">⬆ 上传文档</button>
+        </div>
+
+        <div class="panel">
+          <div class="panel-head"><h2>拖放上传</h2><span class="hint" id="docDropHint">支持同时上传多个文件，单个 ≤ 20 MB</span></div>
+          <div class="doc-drop" id="docDrop">
+            <div class="dd-icon">⬆</div>
+            <div class="dd-main">将文件拖拽到此处，或 <span class="dd-link">点击选择文件</span></div>
+            <div class="dd-sub">PDF / Word / Excel / 图片扫描件 / 文本 / CSV / 压缩包　·　支持多个文件同时上传</div>
+            <input type="file" id="docFileInput" multiple>
+          </div>
+          <div class="doc-opts">
+            <label class="field"><span>文档分类</span><select class="select" id="docCategory"></select></label>
+            <label class="field"><span>关联客户</span><select class="select" id="docCustomer"></select></label>
+            <label class="field"><span>关联项目（可选）</span><select class="select" id="docProject"></select></label>
+            <label class="field"><span>备注（可选）</span><input class="input" id="docNote" placeholder="例如：OGC 二期 已签署版 / 12 月水单"></label>
+          </div>
+          <div class="doc-queue-bar">
+            <span class="hint" id="docQueueCount">文件 0</span>
+            <div class="head-actions">
+              <button class="btn btn-sm" id="btnDocClear">清空</button>
+              <button class="btn btn-primary btn-sm" id="btnDocSend">开始上传</button>
+            </div>
+          </div>
+          <div class="doc-queue" id="docQueue"></div>
+        </div>
+
+        <div class="panel">
+          <div class="panel-head"><h2>已归档文档</h2><span class="hint" id="docListMeta"></span></div>
+          <div class="filters">
+            <input type="search" id="docQuery" class="input" placeholder="搜索文件名 / 备注…">
+            <select class="select" id="docFilterCat"><option value="">全部分类</option></select>
+            <select class="select" id="docFilterCustomer"><option value="">全部客户</option></select>
+            <select class="select" id="docFilterScope"><option value="">全部归属</option><option value="linked">已关联</option><option value="unlinked">未关联</option></select>
+            <button class="btn" id="btnDocSearch">查询</button>
+          </div>
+          <div class="doc-cats" id="docCats"></div>
+          <div class="table-wrap"><table class="table" id="docTable"></table></div>
+        </div>
+        </div><!-- /docPaneDoc -->
+
+        <div id="docPaneAtt" hidden>
+          <div class="panel">
+            <div class="panel-head"><h2>邮件附件</h2><span class="hint" id="attListMeta">来自邮箱同步，只读归档；可下载</span></div>
+            <div class="filters">
+              <input type="search" id="aQuery" class="input" placeholder="搜索附件名 / 所属邮件主题…">
+              <button class="btn" id="btnASearch">查询</button>
+            </div>
+            <div class="table-wrap"><table class="table" id="attTable"></table></div>
+          </div>
+        </div>
+
+        <div id="docPaneTrash" hidden>
+          <div class="panel">
+            <div class="panel-head">
+              <h2>回收站 <span class="hint" id="trashMeta">删除的文档与收付款记录会先放这里，可随时恢复</span></h2>
+              <div class="head-actions">
+                <button class="btn btn-sm" id="btnTrashRefresh">刷新</button>
+                <button class="btn btn-sm btn-danger" id="btnTrashEmpty">清空回收站</button>
+              </div>
+            </div>
+            <div class="trash-tip">这里只放「已删除」的记录：原件不会被立刻销毁。
+              点「恢复」回到原来的位置；点「彻底删除」才会真正删掉文件与数据，此操作不可撤销。</div>
+            <div class="table-wrap"><table class="table" id="trashTable"></table></div>
+          </div>
+        </div>
+      </section>
+
+      <!-- 收付款进度 -->
+      <section class="view" id="view-payments">
+        <div class="pay-head">
+          <div class="pay-head-main">
+            <h2 id="payTitle">项目收付款</h2>
+            <p class="hint" id="payMeta">按项目归集 · 分批结算 · 预付款抵扣 · 到期提醒</p>
+          </div>
+          <div class="head-actions">
+            <span class="pay-cur" id="payCurrent">未选择项目</span>
+            <button class="btn btn-sm" id="btnPayAddBatch">+ 批次</button>
+            <button class="btn btn-sm" id="btnPayAddReceipt">+ 收款</button>
+            <button class="btn btn-sm" id="btnPayExport">导出 CSV</button>
+          </div>
+        </div>
+
+        <!-- 项目维度概览：一行一个项目（当前数据中 1 份合同即 1 个项目），点行切换下方明细 -->
+        <div class="panel pay-projects" id="payProjPanel">
+          <div class="panel-head">
+            <h2>项目收款概览 <span class="hint" id="payProjMeta"></span></h2>
+            <div class="filters pay-proj-filters">
+              <input class="input" id="payProjQuery" type="search" placeholder="项目 / 合同号 / 客户" autocomplete="off">
+              <label class="chk"><input type="checkbox" id="payProjOnlyOpen"> 仅看未收</label>
+              <select class="select" id="payProjSort">
+                <option value="outstanding">未收金额降序</option>
+                <option value="total">合同额降序</option>
+                <option value="updated">最近更新</option>
+              </select>
+            </div>
+          </div>
+          <div class="pay-proj-sum" id="payProjSum"></div>
+          <div class="table-wrap"><table class="table pay-proj-table" id="payProjTable"></table></div>
+        </div>
+        <div class="pay-kpis" id="payKpis"></div>
+
+        <!-- AI 收款识别：上传 → 识别 → 核对 → 导入 -->
+        <div class="panel ai-panel" id="aiPanel">
+          <div class="panel-head">
+            <h2>AI 识别收款 <span class="tag neutral" id="aiEngineTag">本地引擎</span></h2>
+            <span class="hint" id="aiHint">上传水单、对账单、银行流水或合同（Excel / CSV / Word / PDF / 图片均可），自动提取每笔收款与合同总金额</span>
+          </div>
+
+          <div class="ai-drop" id="aiDrop" tabindex="0" role="button" aria-label="选择或拖入收款单据">
+            <span class="ai-drop-ic" aria-hidden="true">
+              <svg viewBox="0 0 24 24" width="26" height="26" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round">
+                <path d="M14 3H7a2 2 0 0 0-2 2v14a2 2 0 0 0 2 2h10a2 2 0 0 0 2-2V8z"></path>
+                <path d="M14 3v5h5"></path><path d="M12 12v5"></path><path d="M9.5 14.5 12 17l2.5-2.5"></path>
+              </svg>
+            </span>
+            <span class="ai-drop-main">
+              <b>拖入文件，或点击选择</b>
+              <span id="aiDropHint">支持 Excel / CSV / Word / PDF / 文本，单个 ≤ 20 MB</span>
+            </span>
+            <span class="ai-drop-act"><button class="btn btn-primary btn-sm" id="btnAiPick" type="button">选择文件</button></span>
+          </div>
+          <input type="file" id="aiFile" hidden
+                 accept=".xlsx,.xlsm,.csv,.tsv,.txt,.md,.log,.docx,.pdf,.eml,.png,.jpg,.jpeg,.bmp,.webp,.tif,.tiff">
+          <div class="ai-aux">
+            <button class="btn btn-sm" id="btnAiManualTop" type="button">识别不出？手动补录</button>
+            <span class="hint">图片不清晰、银行回单版式特殊时，直接填日期与金额，一样入账</span>
+          </div>
+
+          <div class="ai-progress" id="aiProgress" hidden>
+            <span class="ai-spin" aria-hidden="true"></span>
+            <span id="aiProgressText">正在读取文件…</span>
+            <span class="ai-psteps" id="aiSteps"></span>
+          </div>
+
+          <div id="aiResult" aria-live="polite"></div>
+
+          <div class="ai-hist-wrap">
+            <div class="ai-hist-head">
+              <h3>识别记录</h3>
+              <span class="hint">原件留存在本机 data/payment_imports，可随时下载复核</span>
+            </div>
+            <div class="ai-hist" id="aiHist"></div>
+          </div>
+
+          <details class="ai-cfg" id="aiCfg">
+            <summary>识别引擎设置 <span class="hint" id="aiCfgState">本地引擎 · AI 未启用</span></summary>
+            <div class="ai-cfg-body">
+              <p class="ai-cfg-tip">不开 AI 时全部在本机识别。开启后，单据、合同、询盘的文字会发给所填模型一起读（图片先在本机 OCR 成文字，DeepSeek 不看图片）；规整的 Excel/CSV 流水本地有把握时不外发。这里和「技能中心 → 模型设置」是同一份设置、同一个开关。密钥用 Windows DPAPI 加密，只有本机能解开。</p>
+              <div class="sk-presets">一键填好：<button type="button" class="btn btn-sm" data-ai-preset="https://api.deepseek.com/chat/completions|deepseek-v4-flash">DeepSeek（快，便宜）</button><button type="button" class="btn btn-sm" data-ai-preset="https://api.deepseek.com/chat/completions|deepseek-v4-pro">DeepSeek Pro（更准）</button></div>
+              <label class="field"><span>启用 AI 识别</span><label class="switch"><input type="checkbox" id="aiEnabled"><i></i></label></label>
+              <div class="form-row">
+                <label class="field"><span>接口地址（兼容 OpenAI 协议）</span><input class="input" id="aiEndpoint" placeholder="https://api.deepseek.com/chat/completions"></label>
+                <label class="field"><span>模型</span><input class="input" id="aiModel" placeholder="deepseek-v4-flash"></label>
+              </div>
+              <label class="field"><span>API Key</span><input class="input" id="aiKey" type="password" autocomplete="off" placeholder="留空表示保持原密钥不变"></label>
+              <div class="filters">
+                <button class="btn btn-primary btn-sm" id="btnAiSaveCfg" type="button">保存设置</button>
+                <button class="btn btn-sm" id="btnAiTest" type="button">测试连通</button>
+                <button class="btn btn-sm" id="btnAiClearKey" type="button">清除密钥</button>
+                <span class="hint" id="aiCfgStatus"></span>
+              </div>
+            </div>
+          </details>
+        </div>
+        <div class="panel">
+          <div class="panel-head"><h2>合同收款进度</h2><span class="hint" id="payProgressHint"></span></div>
+          <div class="pay-bar" id="payBar"></div>
+          <div class="pay-legend" id="payLegend"></div>
+        </div>
+        <div class="panel">
+          <div class="panel-head">
+            <h2>分批结算</h2>
+            <span class="hint">本批发票额 = 货值 + 海运费差额；见提单付 95%；尾款按提单日后 N 天到期；预付款按约定抵扣</span>
+          </div>
+          <div class="table-wrap"><table class="table" id="payBatchTable"></table></div>
+        </div>
+        <div class="grid-2">
+          <div class="panel">
+            <div class="panel-head"><h2>收款记录</h2><span class="hint" id="payReceiptMeta"></span></div>
+            <div class="table-wrap"><table class="table" id="payReceiptTable"></table></div>
+          </div>
+          <div class="panel">
+            <div class="panel-head"><h2>计算方法</h2><span class="hint">可折叠</span></div>
+            <details class="pay-method" open>
+              <summary>每批结算规则</summary>
+              <ol id="payMethodList"></ol>
+            </details>
+            <div class="hint" id="payWatch"></div>
+          </div>
+        </div>
+      </section>
+
+      <!-- 合同财务 -->
+      <section class="view" id="view-records">
+        <div class="doc-quick">
+          <div class="dq-icon">▣</div>
+          <div class="dq-txt"><b>合同与收付款资料</b><span>上传合同原件 / 扫描件、付款凭证、对账单，按客户与分类归档</span></div>
+          <button class="btn btn-sm" data-upload-cat="contract_original">上传合同</button>
+          <button class="btn btn-sm" data-upload-cat="payment_voucher">上传付款凭证</button>
+          <button class="btn btn-sm" data-upload-cat="statement">上传对账单</button>
+          <button class="link" data-goto="documents">文档中心 →</button>
+        </div>
+        <div class="grid-2">
+          <div class="panel"><div class="panel-head"><h2>合同台账</h2><span class="hint">含从原系统导入</span></div><div class="table-wrap"><table class="table" id="contractTable"></table></div></div>
+          <div class="panel"><div class="panel-head"><h2>财务记录</h2><span class="hint">金额 ¥</span></div><div class="table-wrap"><table class="table" id="financeTable"></table></div></div>
+        </div>
+      </section>
+
+      <!-- 设置 -->
+      <!-- v5.0 第三批：周历 / 便签 / 网站导航 / 分类与字段（内容由 workspace.js 渲染） -->
+      <section class="view" id="view-calendar"><div id="wsCalendar"></div></section>
+      <section class="view" id="view-notes"><div id="wsNotes"></div></section>
+      <section class="view" id="view-links"><div id="wsLinks"></div></section>
+      <section class="view" id="view-custom"><div id="wsCustom"></div></section>
+      <section class="view" id="view-skills"><div id="skBox"></div></section>
+      <section class="view" id="view-accounts"><div id="acBox"></div></section>
+
+      <section class="view" id="view-settings">
+        <div class="panel bk-panel">
+          <div class="panel-head">
+            <h2>数据备份与恢复</h2>
+            <span class="hint" id="bkState">检查中…</span>
+          </div>
+          <div class="bk-summary" id="bkSummary"></div>
+          <div class="bk-opts">
+            <label class="field"><span>自动备份</span><label class="switch"><input type="checkbox" id="bkEnabled"><i></i></label></label>
+            <label class="field"><span>数据库备份间隔（小时）</span><input class="input" type="number" min="1" id="bkInterval"></label>
+            <label class="field"><span>完整备份间隔（天）</span><input class="input" type="number" min="1" id="bkFullDays"></label>
+            <label class="field"><span>保留轻量备份（份）</span><input class="input" type="number" min="1" id="bkKeep"></label>
+            <label class="field"><span>保留完整备份（份）</span><input class="input" type="number" min="1" id="bkKeepFull"></label>
+            <label class="field"><span>备份目录（留空=程序内 data\backups）</span><input class="input" id="bkDest" placeholder="例如 D:\Backup\InquiryCRM"></label>
+            <label class="field"><span>副本目录（建议 OneDrive / 移动硬盘）</span><input class="input" id="bkMirror" placeholder="例如 C:\Users\你\OneDrive\InquiryCRM备份"></label>
+            <label class="field"><span>加密备份（仅本机可解密）</span><label class="switch"><input type="checkbox" id="bkEncrypt"><i></i></label></label>
+            <label class="field"><span>包含邮箱授权码文件</span><label class="switch"><input type="checkbox" id="bkSecrets"><i></i></label></label>
+          </div>
+          <div class="filters bk-actions">
+            <button class="btn btn-primary" id="btnBkRun">立即完整备份</button>
+            <button class="btn" id="btnBkRunDb">仅数据库（快）</button>
+            <button class="btn" id="btnBkSave">保存备份设置</button>
+            <button class="btn" id="btnBkRefresh">刷新</button>
+            <span class="hint">完整备份含全部附件与邮件，约需十余秒；数据库备份秒级完成。</span>
+          </div>
+          <div class="table-wrap"><table class="table" id="bkTable"></table></div>
+          <div class="hint" id="bkTip">恢复会解压到 data\restore-时间戳 目录，不会覆盖当前数据；关闭程序后手动替换 data 目录即可切换。</div>
+        </div>
+        <div class="grid-2">
+          <div class="panel">
+            <div class="panel-head"><h2>邮箱连接（IMAP 实时通道）</h2><span class="hint">授权码仅加密保存在本机</span></div>
+            <div class="form">
+              <label class="field"><span>启用 IMAP 自动收取</span><label class="switch"><input type="checkbox" id="sImapEnabled"><i></i></label></label>
+              <label class="field"><span>IMAP 服务器</span><input class="input" id="sHost"></label>
+              <div class="form-row">
+                <label class="field"><span>端口</span><input class="input" id="sPort" type="number"></label>
+                <label class="field"><span>抓取天数</span><input class="input" id="sDays" type="number"></label>
+              </div>
+              <label class="field"><span>邮箱账号</span><input class="input" id="sUser"></label>
+              <label class="field"><span>文件夹</span><input class="input" id="sFolder"></label>
+              <label class="field"><span>客户端授权码 / 专用密码</span><input class="input" id="sPwd" type="password" placeholder="留空表示不修改；不要在此粘贴给他人"></label>
+              <div class="form-actions">
+                <button class="btn" id="btnTestImap">测试连接</button>
+                <button class="btn btn-primary" id="btnSaveImap">保存设置</button>
+              </div>
+              <p class="tip" id="imapTip">网易企业邮通常需在网页版「设置 → 客户端授权密码」开启 IMAP 并生成授权码；系统使用只读方式收取，不会把邮件标记为已读。</p>
+            </div>
+          </div>
+          <div class="panel">
+            <div class="panel-head"><h2>本地缓存通道（无需密码）</h2><span class="hint">网易邮箱大师</span></div>
+            <div class="form">
+              <label class="field"><span>启用本地缓存回溯</span><label class="switch"><input type="checkbox" id="sLocalEnabled"><i></i></label></label>
+              <label class="field"><span>邮箱大师数据目录</span><input class="input" id="sDataDir"></label>
+              <label class="field"><span>回溯月数</span><input class="input" id="sMonths" type="number"></label>
+              <label class="field"><span>自动同步间隔（分钟）</span><input class="input" id="sPoll" type="number"></label>
+              <label class="field"><span>询盘判定阈值（分数 ≥ 视为询盘）</span><input class="input" id="sThreshold" type="number"></label>
+              <label class="field"><span>识别关键词（逗号分隔，中英文均可）</span><textarea class="input textarea" id="sKeywords" rows="5"></textarea></label>
+              <label class="field"><span>跳过签名内联小图</span><label class="switch"><input type="checkbox" id="sSkipInline"><i></i></label></label>
+              <div class="form-actions"><button class="btn btn-primary" id="btnSaveLocal">保存设置</button></div>
+            </div>
+          </div>
+        </div>
+        <div class="grid-2">
+          <div class="panel">
+            <div class="panel-head"><h2>每日待办整理</h2><span class="hint">邮箱与待办联动</span></div>
+            <div class="form">
+              <label class="field"><span>启用每日自动整理</span><label class="switch"><input type="checkbox" id="sTodoEnabled"><i></i></label></label>
+              <div class="form-row">
+                <label class="field"><span>每天整理时间</span><input class="input" id="sTodoTime" type="time"></label>
+                <label class="field"><span>回溯天数（只看这段时间的未回复邮件）</span><input class="input" id="sTodoDays" type="number" min="1"></label>
+              </div>
+              <div class="form-row">
+                <label class="field"><span>单次最多生成待办</span><input class="input" id="sTodoMax" type="number" min="1"></label>
+                <label class="field"><span>已回复检测</span><select class="select" id="sReplyDetect"><option value="loose">宽松（同一客户有过回信）</option><option value="strict">严格（主题一致）</option><option value="off">关闭</option></select></label>
+              </div>
+              <label class="field"><span>把非询盘邮件也纳入待办</span><label class="switch"><input type="checkbox" id="sTodoAll"><i></i></label></label>
+              <label class="field"><span>启动时补跑当天简报</span><label class="switch"><input type="checkbox" id="sTodoCatchup"><i></i></label></label>
+              <label class="field"><span>Webhook 推送地址（企业微信 / 钉钉机器人或自建接口）</span><input class="input" id="sWebhook" placeholder="留空表示不推送，例如 https://qyapi.weixin.qq.com/cgi-bin/webhook/send?key=..."></label>
+              <label class="field"><span>上传文档后自动解析成项目知识树</span><label class="switch"><input type="checkbox" id="sAutoTree"><i></i></label></label>
+              <label class="field"><span>文档解析用 AI（需先在「AI 识别收款」里配置接口与密钥）</span><label class="switch"><input type="checkbox" id="sTreeAi"><i></i></label>
+              <div class="hint">开启后，在「资料库」上传并关联了项目的文档（合同 / 报价单 / 规格书）会在上传完成时
+                自动抽出章节与关键信息，挂到该项目知识树；AI 关闭时用本地规则解析，完全离线。</div>
+              <div class="form-actions">
+                <button class="btn btn-primary" id="btnSaveTodo">保存待办设置</button>
+                <button class="btn" id="btnPushTest">测试推送今日简报</button>
+              </div>
+              <p class="tip">每天到点自动扫描「近 N 天、尚未回复」的客户邮件，生成待办并写好邮件简述与要点；已发送邮件里有回信的会自动排除。改完设置可点「立即整理今日邮件」马上重算。</p>
+            </div>
+          </div>
+          <div class="panel">
+            <div class="panel-head"><h2>外观</h2><span class="hint">只影响这台电脑</span></div>
+            <div class="form">
+              <label class="field"><span>界面动效（按钮按下、页面切换、弹出面板的动画）</span>
+                <select class="input" id="sMotion">
+                  <option value="on">打开</option>
+                  <option value="system">跟随 Windows「显示动画」设置</option>
+                  <option value="off">关闭</option>
+                </select></label>
+              <p class="tip">Windows 里关掉了「显示动画」时，以前工作台也会跟着没有动画。现在默认打开，不受影响。字体随程序打包，任何电脑上显示都一样。</p>
+            </div>
+          </div>
+          <div class="panel">
+            <div class="panel-head"><h2>离线语音输入</h2><span class="hint">SenseVoice 本地识别</span></div>
+            <div class="form">
+              <div class="v7-vstat-box" id="voiceStatusBox">正在检测本地语音引擎…</div>
+              <label class="field"><span>启用全局文本框语音浮标（快捷键 Alt + V）</span><label class="switch"><input type="checkbox" id="sVoiceEnabled" checked><i></i></label></label>
+              <div class="form-row">
+                <label class="field"><span>默认识别语言</span>
+                  <select class="select" id="sVoiceLang">
+                    <option value="auto">中英混合自动（推荐）</option>
+                    <option value="zh">纯中文普通话</option>
+                    <option value="en">纯英文（English）</option>
+                    <option value="yue">粤语</option>
+                    <option value="ja">日文</option>
+                    <option value="ko">韩文</option>
+                  </select>
+                </label>
+                <label class="field"><span>智能数字与标点（ITN）</span><label class="switch"><input type="checkbox" id="sVoiceItn" checked><i></i></label></label>
+              </div>
+              <div class="form-actions">
+                <button class="btn btn-primary" type="button" id="btnVoiceSave">保存语音设置</button>
+                <button class="btn" type="button" id="btnVoiceTest">离线自检测试</button>
+                <button class="btn" type="button" id="btnVoiceDownload" hidden>下载离线模型</button>
+              </div>
+              <p class="tip" id="voiceTip">录音全程在本机内存与 CPU 内完成转写，不上传任何第三方接口。任意输入框获得焦点后，点击右下角「语音」胶囊或按 Alt + V 即可开始听写。</p>
+            </div>
+          </div>
+          <div class="panel" id="notifSettingsPanel">
+            <div class="panel-head"><h2>后台常驻与弹窗提醒</h2><span class="hint" id="notifPermHint">检测状态中…</span></div>
+            <div class="form">
+              <div class="v7-notif-status" id="notifStatusBox">正在读取后台运行与提醒状态…</div>
+              <label class="field"><span>开机静默后台运行（常驻托盘，关闭主界面后持续收信与提醒）</span><label class="switch"><input type="checkbox" id="sNotifAutostart"><i></i></label></label>
+              <label class="field"><span>系统桌面弹窗（即使关闭浏览器窗口也会在桌面右下角/右上角弹出）</span><label class="switch"><input type="checkbox" id="sNotifDesktop" checked><i></i></label></label>
+              <label class="field"><span>页面浮动提醒卡片与浏览器系统通知</span><label class="switch"><input type="checkbox" id="sNotifBrowser" checked><i></i></label></label>
+              <div class="form-row">
+                <label class="field"><span>新邮件 / 客户询盘到达时提醒</span><label class="switch"><input type="checkbox" id="sNotifEmail" checked><i></i></label></label>
+                <label class="field"><span>仅提醒识别为客户询盘的新邮件</span><label class="switch"><input type="checkbox" id="sNotifInqOnly"><i></i></label></label>
+              </div>
+              <div class="form-row">
+                <label class="field"><span>新待办与今日到期 / 逾期待办提醒</span><label class="switch"><input type="checkbox" id="sNotifTodo" checked><i></i></label></label>
+                <label class="field"><span>弹出时播放轻提示音</span><label class="switch"><input type="checkbox" id="sNotifSound" checked><i></i></label></label>
+              </div>
+              <div class="form-row">
+                <label class="field"><span>后台检测间隔</span>
+                  <select class="select" id="sNotifPoll">
+                    <option value="15">每 15 秒</option>
+                    <option value="20">每 20 秒（推荐）</option>
+                    <option value="30">每 30 秒</option>
+                    <option value="60">每 60 秒</option>
+                  </select>
+                </label>
+                <label class="field"><span>免打扰开始（可选，如 22:00）</span><input class="input" id="sNotifQuietStart" placeholder="留空表示全天提醒"></label>
+                <label class="field"><span>免打扰结束（可选，如 08:00）</span><input class="input" id="sNotifQuietEnd" placeholder="如 08:00"></label>
+              </div>
+              <div class="form-actions">
+                <button class="btn btn-primary" type="button" id="btnNotifSave">保存后台提醒设置</button>
+                <button class="btn" type="button" id="btnNotifTest">发送测试弹窗</button>
+                <button class="btn" type="button" id="btnNotifBrowserPerm">开启浏览器通知权限</button>
+              </div>
+              <p class="tip">开启后台运行后，点击桌面版控制面板的关闭按钮会缩至系统托盘继续守护；无论主窗口是否打开，一旦同步到新邮件或新增/到期代办，系统都会第一时间弹窗提醒。</p>
+            </div>
+          </div>
+          <div class="panel">
+            <div class="panel-head"><h2>网络与访问</h2><span class="hint">本机 / 局域网</span></div>
+            <div class="form">
+              <label class="field"><span>当前监听</span><input class="input" id="sNetBind" readonly></label>
+              <label class="field"><span>本机地址</span><input class="input" id="sNetLocal" readonly></label>
+              <label class="field"><span>局域网地址（同一 WiFi 下的手机 / 电脑可访问）</span><input class="input" id="sNetLan" readonly></label>
+              <label class="field"><span>修改局域网访问口令（至少 4 位）</span><input class="input" id="sNetKey" type="password" placeholder="留空表示不修改"></label>
+              <div class="form-actions"><button class="btn btn-primary" id="btnSaveKey">保存访问口令</button></div>
+              <div class="sec-title">连外网（收邮件、AI、AIS 船位）</div>
+              <label class="field"><span>代理地址（可不填；用 Clash / v2rayN 上网的填它的 HTTP 端口，如 http://127.0.0.1:7890）</span><input class="input" id="sNetProxy" placeholder="不填 = 自动：先跟随系统代理，不通就直连"></label>
+              <div class="form-actions"><button class="btn" id="btnNetSave">保存</button><button class="btn btn-primary" id="btnNetDiag">网络诊断</button></div>
+              <p class="tip" id="netTip">默认只监听 127.0.0.1，数据不出本机；要让局域网设备访问，请关闭本程序后双击「启动-局域网.bat」。局域网模式会强制启用访问口令，口令保存在程序目录的「访问口令.txt」，本机访问免口令。</p>
+            </div>
+          </div>
+          <div class="panel">
+            <div class="panel-head"><h2>存储位置（极空间 / 共享盘）</h2>
+              <span class="hint" id="stStorageState">文件默认存在本机 data/</span></div>
+            <div class="form">
+              <label class="field"><span>存储根目录</span>
+                <input class="input" id="stRoot" placeholder="例如 Z:\InquiryCRM 或 /Volumes/极空间/InquiryCRM">
+              </label>
+              <div class="form-actions">
+                <button class="btn" id="btnStTest" type="button">测试写入</button>
+                <button class="btn btn-primary" id="btnStSave" type="button">保存并重启生效</button>
+                <button class="btn" id="btnStMigrate" type="button">把现有文件迁过去</button>
+                <button class="btn" id="btnStLocal" type="button">改回本机存储</button>
+              </div>
+              <p class="tip" id="stStorageTip">
+                极空间：在「系统设置 → 文件服务」开启 SMB 共享后，Windows 用「映射网络驱动器」、
+                macOS 用访达「连接服务器」挂载，再把挂载后的路径填到这里。
+                附件、资料库文档、回单原件会存到共享盘；<b>数据库始终留在本机</b>（SQLite 在网络盘上并发写会坏库）。
+                共享盘掉线时程序会自动回落到本地 data/，不会启动失败。
+              </p>
+              <div class="st-grid" id="stStorageInfo"></div>
+            </div>
+          </div>
+          <div class="panel">
+            <div class="panel-head"><h2>地图（客户分布）</h2><span class="hint">高德 JS API</span></div>
+            <div class="form">
+              <label class="field"><span>高德 Web 端 JS API Key</span><input class="input" id="sAmapKey" placeholder="在高德开放平台申请「Web端(JS API)」Key 后填入"></label>
+              <label class="field"><span>安全密钥 securityJsCode（可选，2.0 新版建议填）</span><input class="input" id="sAmapSec" placeholder="留空表示不启用安全密钥"></label>
+              <div class="form-actions"><button class="btn btn-primary" id="btnSaveMap">保存地图设置</button></div>
+              <p class="tip">Key 只用于在浏览器里显示地图，不会上传任何业务数据。留空时概览页会显示「国家清单」而不是地图，功能不受影响。</p>
+            </div>
+          </div>
+          <div class="panel">
+            <div class="panel-head"><h2>邮件发送（一键回复）</h2><span class="hint">可选 · 默认关闭</span></div>
+            <div class="form">
+              <label class="field"><span>启用系统内发送（SMTP）</span><label class="switch"><input type="checkbox" id="sSmtpEnabled"><i></i></label></label>
+              <label class="field"><span>SMTP 服务器</span><input class="input" id="sSmtpHost" placeholder="smtp.qiye.163.com"></label>
+              <div class="form-row">
+                <label class="field"><span>端口</span><input class="input" id="sSmtpPort" type="number"></label>
+                <label class="field"><span>加密方式</span><select class="select" id="sSmtpSsl"><option value="1">SSL（465）</option><option value="0">STARTTLS（587）</option></select></label>
+              </div>
+              <label class="field"><span>发件账号（留空则复用 IMAP 账号）</span><input class="input" id="sSmtpUser" placeholder="留空自动使用上面的邮箱账号"></label>
+              <div class="form-actions">
+                <button class="btn btn-primary" id="btnSaveSmtp">保存发送设置</button>
+                <button class="btn" id="btnTestSmtp">测试连接</button>
+              </div>
+              <p class="tip" id="smtpTip">发送凭据与 IMAP 客户端授权码共用同一份本机加密凭据。默认关闭系统内发送；关闭时仍可在「一键回复」面板编辑内容，通过邮件客户端发送后手动标记已回复。</p>
+            </div>
+          </div>
+        </div>
+        <div class="panel">
+          <div class="panel-head"><h2>数据操作</h2><span class="hint">所有操作只在本地执行</span></div>
+          <div class="action-grid">
+            <button class="btn" id="btnSyncAll">立即同步（双通道）</button>
+            <button class="btn" id="btnSyncLocal">回溯本地历史邮件</button>
+            <button class="btn" id="btnSyncImap">同步 IMAP 新邮件</button>
+            <button class="btn" id="btnResetCursor">重置 IMAP 增量游标</button>
+            <button class="btn" id="btnReanalyze">按当前规则重新识别</button>
+            <button class="btn" id="btnMigrate">从原 CRM 重新导入</button>
+          </div>
+          <div class="tip" id="dataTip"></div>
+        </div>
+      </section>
+
+      <!-- 日志 -->
+      <section class="view" id="view-logs">
+        <div class="panel">
+          <div class="panel-head"><h2>最近事件</h2><button class="btn btn-sm" id="btnLogs">刷新</button></div>
+          <div id="logList" class="log-list"></div>
+        </div>
+      </section>
+    </div>
+  </main>
+
+  <!-- 详情栏 / 表单抽屉：≥1440px 停靠为第三栏，<1440px 为右侧浮层（同一容器、同一套渲染） -->
+  <aside class="drawer" id="drawer" role="dialog" aria-modal="false" aria-labelledby="drawerTitle">
+    <div class="drawer-head">
+      <h2 id="drawerTitle">详情</h2>
+      <button class="icon-btn" id="drawerClose" aria-label="关闭详情栏">✕</button>
+    </div>
+    <div class="drawer-body" id="drawerBody"></div>
+    <div class="drawer-foot" id="drawerFoot" hidden>
+      <button class="btn" id="sheetCancel">取消</button>
+      <button class="btn btn-primary" id="sheetOk">保存</button>
+    </div>
+  </aside>
+</div>
+
+<div class="drawer-mask" id="drawerMask"></div>
+<div class="toast" id="toast" role="status" aria-live="polite"></div>
+<script src="/static/ui_modal.js"></script>
+<script src="/static/today.js"></script>
+<script src="/static/app.js"></script>
+<script src="/static/v5.js"></script>
+<script src="/static/vendor/event-calendar.min.js"></script>
+<script src="/static/workspace.js"></script>
+<script src="/static/accounts.js"></script>
+<script src="/static/skills.js"></script>
+<script src="/static/flow.js"></script>
+<script src="/static/window.js"></script>
+<script src="/static/v53.js"></script>
+<script src="/static/flow2.js"></script>
+<script src="/static/filing.js"></script>
+<script src="/static/earth.js"></script>
+<script src="/static/intake.js"></script>
+<script src="/static/netdiag.js"></script>
+<script src="/static/framework.js"></script>
+<script src="/static/news.js"></script>
+<script src="/static/vendor/three.min.js"></script>
+<script src="/static/panel3d.js"></script>
+<script src="/static/steel_est.js"></script>
+<script src="/static/quotation.js"></script>
+<script src="/static/quote_template.js"></script>
+<script src="/static/profiles.js"></script>
+<script src="/static/container3d.js"></script>
+<script src="/static/packing.js"></script>
+<script src="/static/sea.js"></script>
+<script src="/static/samples.js"></script>
+<script src="/static/approvals.js"></script>
+<script src="/static/bi.js"></script>
+<script src="/static/commercial.js"></script>
+<script src="/static/crm_cards.js"></script>
+<script src="/static/deals.js"></script>
+<script src="/static/todos_v7.js"></script>
+<script src="/static/ui_shell.js"></script>
+<script src="/static/voice.js"></script>
+<script src="/static/notifier.js"></script>
+<script src="/static/guide.js"></script>
+</body>
+</html>

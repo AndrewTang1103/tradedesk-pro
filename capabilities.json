@@ -1,0 +1,44 @@
+{
+  "schemaVersion": 1,
+  "description": "文档解析能力路由的单一事实源。修改解析器或格式支持只改本文件，不改散落在代码里的分支。",
+  "fallback": "plain",
+  "maxUploadMB": 20,
+  "routes": [
+    {
+      "id": "plain",
+      "label": "纯文本 / Markdown / CSV / JSON",
+      "ext": ["txt", "md", "markdown", "csv", "json", "log", "eml"],
+      "parser": "plain",
+      "priority": 10
+    },
+    {
+      "id": "ooxml",
+      "label": "Word 文档 (.docx)",
+      "ext": ["docx"],
+      "parser": "ooxml",
+      "priority": 20
+    },
+    {
+      "id": "pdftext",
+      "label": "PDF 文本层 (.pdf)",
+      "ext": ["pdf"],
+      "parser": "pdftext",
+      "priority": 30
+    },
+    {
+      "id": "sheet",
+      "label": "Excel 工作簿 (.xlsx)",
+      "ext": ["xlsx"],
+      "parser": "sheet",
+      "priority": 40
+    }
+  ],
+  "extractors": {
+    "milestone": ["里程碑", "节点", "交付", "验收", "发货", "到港", "开票", "milestone", "delivery", "deadline", "handover", "acceptance"],
+    "task": ["需", "待", "完成", "提交", "确认", "报价", "回复", "安排", "准备", "todo", "action", "follow up", "prepare", "submit", "confirm"],
+    "decision": ["决定", "确认方案", "审批", "已定", "decision", "approved", "agreed"],
+    "risk": ["风险", "延期", "争议", "索赔", "待确认", "问题", "risk", "blocker", "delay", "claim"],
+    "stage": ["阶段", "phase", "stage", "step", "第一步", "第二步"],
+    "owner": ["负责人", "联系人", "对接人", "owner", "responsible", "assigned", "pic"]
+  }
+}
