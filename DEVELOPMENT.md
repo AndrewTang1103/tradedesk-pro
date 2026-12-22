@@ -77,17 +77,25 @@ python tools/build_releases.py --bump patch
 python tests/test_v7_crossplatform_packaging.py
 ```
 
-4. 代码仓库与 CI/CD 自动化发布：
-   - 远程仓库：`https://github.com/AndrewTang1103/tradedesk-pro.git`（私有仓库 `main` 分支）
-   - 在线更新清单地址（Release 发布后生效）：`https://github.com/AndrewTang1103/tradedesk-pro/releases/latest/download/release-manifest.json`
-   - 推送 `vX.Y.Z` Tag 将自动触发 `.github/workflows/release.yml`，完成云端校验、Windows x64 + 原生 Apple Silicon macOS `.dmg` 构建并发布 GitHub Release。
+4. **双仓库发布架构（私有源码 + 公开无源码安装包）**：
+   - 私有源码仓库：`https://github.com/AndrewTang1103/tradedesk-pro.git`（仅存放源码，`main` 分支）
+   - 无源码公开分发仓库：`https://github.com/AndrewTang1103/tradedesk-pro-releases`（Public，仅存放 `README.md` 与 GitHub Releases 二进制资产，零源码）
+   - 客户端预置的官方在线更新清单地址：
+     `https://github.com/AndrewTang1103/tradedesk-pro-releases/releases/latest/download/release-manifest.json`
+   - **本地一键创建公开库并发布**：
+     ```powershell
+     $env:GITHUB_TOKEN = "ghp_你的Token"
+     python tools/publish_release.py --create-repo   # 首次创建公开库并上传当前版本
+     python tools/publish_release.py                 # 后续发版上传
+     ```
+   - **GitHub Actions 全自动发布**：在私有仓库 `Settings → Secrets and variables → Actions` 配置 `RELEASE_PUSH_TOKEN`（需对公开仓库有写入权限），之后每次推送 `vX.Y.Z` Tag 将自动触发 `.github/workflows/release.yml` 构建 Windows x64 + 原生 Apple Silicon `.dmg` 并以纯 ASCII 资产文件名发布到公开仓库。
 
 ## 6. 客户现场更新方式
 
-- **方式 A（在线检查更新）**：管理员在「商业部署与授权 → 版本与在线更新」填写托管的 `release-manifest.json` 地址，点击「检查更新 → 一键下载并应用更新」。
-- **方式 B（离线 `.zip` 补丁升级）**：无外网环境直接上传 `UpdatePatch.zip`，系统自动完成：
+- **方式 A（开箱自动在线更新，推荐）**：安装包默认已预置官方公开 `release-manifest.json` 地址并开启启动静默检查；发现新版后左下角版本号会高亮提示 `新版可用`，点击「版本与在线更新 → 一键下载并应用更新」即可升级（Windows `--onedir` 完整包自动暂存并同步替换 `.exe` 与 `_internal/`，自动重启生效）。
+- **方式 B（离线 `.zip` 补丁/完整包升级）**：无外网环境直接上传 `UpdatePatch.zip` 或完整发行包 `.zip`，系统自动完成：
   1. 校验压缩包结构并拦截路径穿越；
   2. 自动备份 `data/inquiries.db` 至 `data/backups/pre_update_*.db`；
   3. 仅更新程序文件（保护 `data/`、`config.json`、`secrets.bin`）；
-  4. 写入 `data/update_history.json` 审计记录，重启/刷新页面即生效。
+  4. 写入 `data/update_history.json` 审计记录。
 - **方式 C（覆盖重装）**：直接运行新版 Windows/macOS 安装脚本，已有用户数据目录完整保留。

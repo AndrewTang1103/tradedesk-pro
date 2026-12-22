@@ -1751,7 +1751,7 @@ class Handler(BaseHTTPRequestHandler):
             return self._json({"ok": False, "message": "来源不对，已拒绝"}, 403)
         if not self._gate(p):
             return
-        b = self._body(160 * 1024 * 1024 if p == "/api/system/update/upload"
+        b = self._body(220 * 1024 * 1024 if p == "/api/system/update/upload"
                        else (32 * 1024 * 1024 if p in ("/api/docs/upload",
                                                    "/api/documents/upload",
                                                    "/api/filing/upload",

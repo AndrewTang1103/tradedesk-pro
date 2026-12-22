@@ -648,6 +648,33 @@
         };
         note.innerHTML = '';
         note.appendChild(btn);
+
+        const markNewVersion = (remoteVer) => {
+          if (!remoteVer) return;
+          btn.classList.add('has-upd');
+          btn.textContent = 'v' + r.version + ' → v' + remoteVer + ' 新版可用';
+          btn.title = '发现新版本 v' + remoteVer + '，点击一键在线升级';
+        };
+
+        try {
+          const ust = await api('/api/system/update/status');
+          if (ust && ust.has_update && ust.last_remote_version) {
+            markNewVersion(ust.last_remote_version);
+          } else if (ust && ust.auto_check && ust.manifest_url && !sessionStorage.getItem('td_upd_autochk')) {
+            sessionStorage.setItem('td_upd_autochk', '1');
+            setTimeout(async () => {
+              try {
+                const chk = await api('/api/system/update/check', {});
+                if (chk && chk.ok && chk.has_update && chk.remote_version) {
+                  markNewVersion(chk.remote_version);
+                  if (typeof toast === 'function') {
+                    toast('发现新版本 v' + chk.remote_version + '，点击左下角版本号即可一键升级');
+                  }
+                }
+              } catch (_) {}
+            }, 2500);
+          }
+        } catch (_) {}
       }
     } catch (e) {}
   }

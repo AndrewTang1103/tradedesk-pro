@@ -2,6 +2,18 @@
 
 本项目遵循 [语义化版本 SemVer 2.0.0](https://semver.org/lang/zh-CN/)：`MAJOR.MINOR.PATCH`。
 
+## [7.2.4] - 2026-12-22
+
+### 新增与更新通道升级
+- **无源码公开 GitHub Releases 分发架构**：
+  - 私有代码仓库 `tradedesk-pro` 保持源码保密；新增独立无源码公开分发仓库方案 `AndrewTang1103/tradedesk-pro-releases`（仅含 `README.md` 与 Releases 安装包）。
+  - 新增 `tools/publish_release.py`（支持 `--create-repo` 一键建库、纯 ASCII 资产规范化、绝对 URL `release-manifest.json` 生成、私有仓库误配拦截与公网回验）。
+  - 升级 `.github/workflows/release.yml` 支持在配置 `RELEASE_PUSH_TOKEN` 后打 Tag 自动发布 Windows + MacBook M 系列安装包至公开仓库。
+- **Windows `--onedir` 全量热替换与开箱自动提醒**：
+  - `core.py` 与 `tools/build_releases.py` 默认预置官方公开 `release-manifest.json` 地址并启用 `auto_check: true`。
+  - `updater.py` 适配 Windows `--onedir` 全量暂存与 `ping` + `robocopy /MIR` 热替换 `_internal/` 和主程序，严格跳过 `data/`、`config.json`、`secrets.bin`；修复相对 URL 拼接并按平台自动选择完整包（Windows 优先 `windows`，macOS/源码优先 `patch`）。
+  - `web/ui_shell.js` 启动 2.5 秒后静默检查一次更新并在左下角高亮提示 `新版可用`；`web/commercial.js` 新增自动检查开关与「恢复官方更新源」按钮。
+
 ## [7.2.3] - 2026-12-22
 
 ### 修复与算法升级

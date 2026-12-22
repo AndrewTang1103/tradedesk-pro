@@ -22,6 +22,7 @@ import shutil
 import sqlite3
 import subprocess
 import sys
+import threading
 import urllib.parse
 import urllib.request
 import zipfile
@@ -31,11 +32,22 @@ from typing import Any
 
 import core
 
-MAX_UPLOAD_BYTES = 160 * 1024 * 1024
+MAX_UPLOAD_BYTES = 220 * 1024 * 1024
 ALLOWED_PATCH_ROOTS = ("web/", "assets/", "VERSION.json", "CHANGELOG.md", "DEVELOPMENT.md", "capabilities.json", "reply_templates.json")
 PROTECTED_PREFIXES = ("data/", "logs/", "backups/", "updates/", ".git/", "__pycache__/")
 PROTECTED_EXACT = {"config.json", "secrets.bin", "update_history.json", ".env", "访问口令.txt"}
 PROTECTED_SUFFIXES = (".db", ".db-wal", ".db-shm", ".sqlite", ".sqlite3", ".log")
+
+
+def effective_manifest_url(manifest_url: str | None = None) -> str:
+    if manifest_url is not None and str(manifest_url).strip():
+        return str(manifest_url).strip()
+    cfg = core.load_config()
+    u = cfg.get("update") or {}
+    saved = str(u.get("manifest_url") or "").strip()
+    if saved:
+        return saved
+    return str(getattr(core, "DEFAULT_UPDATE_MANIFEST_URL", "") or "").strip()
 
 
 def parse_version(v: str) -> tuple[int, int, int]:
@@ -178,8 +190,9 @@ def get_update_status() -> dict[str, Any]:
         "build_date": str(meta.get("build_date") or ""),
         "min_compatible_db": str(meta.get("min_compatible_db") or ""),
         "notes": meta.get("notes") if isinstance(meta.get("notes"), list) else [],
-        "manifest_url": str(ucfg.get("manifest_url") or ""),
-        "auto_check": bool(ucfg.get("auto_check", False)),
+        "manifest_url": str(ucfg.get("manifest_url") or getattr(core, "DEFAULT_UPDATE_MANIFEST_URL", "")),
+        "default_manifest_url": str(getattr(core, "DEFAULT_UPDATE_MANIFEST_URL", "")),
+        "auto_check": bool(ucfg.get("auto_check", True)),
         "last_checked_at": str(ucfg.get("last_checked_at") or ""),
         "last_remote_version": last_remote,
         "has_update": bool(last_remote and is_newer(last_remote, cur_ver)),
@@ -215,7 +228,13 @@ def _http_get_bytes(url: str, timeout: int = 20, max_bytes: int = MAX_UPLOAD_BYT
     parsed = urllib.parse.urlparse(url)
     if parsed.scheme not in ("http", "https"):
         raise ValueError("仅支持 http/https 更新地址")
-    req = urllib.request.Request(url, headers={"User-Agent": f"TradeDeskPro/{core.APP_VERSION}"})
+    req = urllib.request.Request(
+        url,
+        headers={
+            "User-Agent": f"TradeDeskPro/{core.APP_VERSION}",
+            "Accept": "application/octet-stream, application/json, */*",
+        },
+    )
     with urllib.request.urlopen(req, timeout=timeout) as resp:
         chunks = []
         total = 0
@@ -233,7 +252,7 @@ def _http_get_bytes(url: str, timeout: int = 20, max_bytes: int = MAX_UPLOAD_BYT
 def check_remote_update(manifest_url: str | None = None) -> dict[str, Any]:
     cfg = core.load_config()
     u = cfg.setdefault("update", {})
-    url = str(manifest_url if manifest_url is not None else u.get("manifest_url") or "").strip()
+    url = effective_manifest_url(manifest_url)
     if not url:
         return {"ok": False, "message": "请先填写远程 release-manifest.json 地址，或直接使用下方「上传离线更新包 (.zip)」"}
     try:
@@ -293,6 +312,7 @@ def apply_update_zip(
     source: str = "offline_zip",
     target_root: Path | None = None,
     force_frozen: bool | None = None,
+    launch_swap: bool = True,
 ) -> dict[str, Any]:
     """应用离线或远程下载的 .zip 更新包（全量或 UpdatePatch.zip）。"""
     if not zip_bytes:
@@ -368,50 +388,112 @@ def apply_update_zip(
             None,
         )
 
-        # Case A：冻结版 Windows 包含新可执行文件 → 暂存并生成替换批处理
-        if frozen and sys.platform == "win32" and exe_entry is not None and target_root is None:
+        # Case A：冻结版 Windows 包含新可执行文件 → 完整暂存 (--onedir 支持 _internal/) 并生成热替换脚本
+        if frozen and sys.platform == "win32" and exe_entry is not None:
+            inst_dir = Path(target_root).resolve() if target_root is not None else Path(sys.executable).resolve().parent
+            cur_exe = inst_dir / "外贸工作台.exe"
+            ts = datetime.now().strftime("%Y%m%d_%H%M%S")
+            safe_new = re.sub(r"[^0-9A-Za-z._-]", "_", new_ver or "new")
             upd_dir = core.BASE / "data" / "updates"
-            upd_dir.mkdir(parents=True, exist_ok=True)
-            staged_exe = upd_dir / "new_TradeDesk.exe"
-            staged_exe.write_bytes(zf.read(exe_entry[0]))
-            cur_exe = Path(sys.executable).resolve()
+            stage_dir = upd_dir / f"stage_{safe_new}_{ts}"
+            stage_dir.mkdir(parents=True, exist_ok=True)
+
+            staged_count = 0
+            skipped_count = 0
+            for info, rel in normalized:
+                if _is_protected(rel):
+                    skipped_count += 1
+                    continue
+                dst = (stage_dir / rel).resolve()
+                try:
+                    dst.relative_to(stage_dir.resolve())
+                except ValueError:
+                    return {"ok": False, "message": f"暂存路径越界，已终止：{rel}"}
+                dst.parent.mkdir(parents=True, exist_ok=True)
+                with zf.open(info, "r") as src_f, open(dst, "wb") as out_f:
+                    shutil.copyfileobj(src_f, out_f)
+                staged_count += 1
+
             swap_bat = upd_dir / "apply_update.bat"
+            pid = os.getpid()
+            copy_top_lines = []
+            for top_name in ("外贸工作台.exe", "VERSION.json", "tradedesk_app.ico", "logo.ico", "CHANGELOG.md", "DEVELOPMENT.md"):
+                if (stage_dir / top_name).exists():
+                    copy_top_lines.append(f'copy /y "{stage_dir / top_name}" "{inst_dir / top_name}" >nul')
+            has_internal = (stage_dir / "_internal").is_dir()
+            internal_block = (
+                f'if exist "{stage_dir / "_internal"}" (\r\n'
+                f'  robocopy "{stage_dir / "_internal"}" "{inst_dir / "_internal"}" /MIR /R:5 /W:1 /NFL /NDL /NJH /NJS /NC /NS /NP >nul\r\n'
+                ')\r\n'
+                if has_internal
+                else ""
+            )
             bat_txt = (
                 "@echo off\r\n"
                 "chcp 65001 >nul\r\n"
-                "timeout /t 2 /nobreak >nul\r\n"
-                f'copy /y "{staged_exe}" "{cur_exe}" >nul\r\n'
-                f'start "" "{cur_exe}"\r\n'
-                'del "%~f0"\r\n'
+                f'set "TARGET_PID={pid}"\r\n'
+                "set /a TRIES=0\r\n"
+                ":wait_exit\r\n"
+                "set /a TRIES+=1\r\n"
+                'tasklist /FI "PID eq %TARGET_PID%" 2>nul | find "%TARGET_PID%" >nul\r\n'
+                "if errorlevel 1 goto do_swap\r\n"
+                "if %TRIES% GEQ 6 (\r\n"
+                '  taskkill /F /PID %TARGET_PID% >nul 2>nul\r\n'
+                ")\r\n"
+                "if %TRIES% GEQ 12 goto do_swap\r\n"
+                "ping -n 2 127.0.0.1 >nul\r\n"
+                "goto wait_exit\r\n"
+                ":do_swap\r\n"
+                "ping -n 2 127.0.0.1 >nul\r\n"
+                + "\r\n".join(copy_top_lines)
+                + "\r\n"
+                + internal_block
+                + f'rmdir /s /q "{stage_dir}" 2>nul\r\n'
+                + f'start "" "{cur_exe}"\r\n'
+                + 'del "%~f0"\r\n'
             )
             swap_bat.write_bytes(bat_txt.encode("utf-8"))
+
+            auto_restart = bool(launch_swap and target_root is None)
             entry = {
                 "timestamp": core.now_str(),
                 "from_version": old_ver,
                 "to_version": new_ver,
                 "source": source,
-                "mode": "frozen_exe_swap",
+                "mode": "frozen_onedir_swap",
                 "filename": filename,
                 "sha256": actual_sha,
-                "files_updated": 1,
-                "files_skipped": 0,
+                "files_updated": staged_count,
+                "files_skipped": skipped_count,
                 "backup_path": backup_path,
                 "restart_required": True,
             }
             _append_history(entry)
             _record_migration(new_ver, f"update:{source}")
-            try:
-                subprocess.Popen(["cmd", "/c", str(swap_bat)], creationflags=0x00000008)
-            except Exception:
-                pass
+            if auto_restart:
+                try:
+                    subprocess.Popen(["cmd", "/c", str(swap_bat)], creationflags=0x00000008)
+                    threading.Timer(1.2, lambda: os._exit(0)).start()
+                except Exception:
+                    auto_restart = False
             return {
                 "ok": True,
-                "mode": "frozen_exe_swap",
+                "mode": "frozen_onedir_swap",
                 "from_version": old_ver,
                 "to_version": new_ver,
+                "stage_dir": str(stage_dir),
+                "swap_script": str(swap_bat),
+                "files_updated": staged_count,
+                "files_skipped": skipped_count,
                 "backup_path": backup_path,
+                "sha256": actual_sha,
                 "restart_required": True,
-                "message": f"新版主程序 (v{new_ver}) 已校验并准备就绪，数据库已备份，请重启软件完成替换。",
+                "auto_restarting": auto_restart,
+                "message": (
+                    f"新版主程序 (v{new_ver}) 已校验并暂存（{staged_count} 个文件，保护跳过 {skipped_count} 个用户文件），软件将在 2 秒后自动重启完成替换。"
+                    if auto_restart
+                    else f"新版主程序 (v{new_ver}) 已校验并暂存（{staged_count} 个文件），数据库已备份。"
+                ),
             }
 
         # Case B（源码 / macOS .app 原地更新）或 Case C（冻结版 web/ + VERSION.json 外部覆盖补丁）
@@ -484,27 +566,32 @@ def apply_update_zip(
 
 
 def apply_remote_update(manifest_url: str | None = None, asset_key: str = "") -> dict[str, Any]:
-    chk = check_remote_update(manifest_url)
+    eff_url = effective_manifest_url(manifest_url)
+    chk = check_remote_update(eff_url)
     if not chk.get("ok"):
         return chk
     if not chk.get("has_update"):
         return {"ok": True, "up_to_date": True, "message": chk.get("message") or "当前已是最新版本"}
     assets = chk.get("assets") or {}
     if not asset_key:
-        if "patch" in assets:
-            asset_key = "patch"
-        elif sys.platform == "darwin" and "macos" in assets:
-            asset_key = "macos"
-        elif "windows" in assets:
-            asset_key = "windows"
+        if getattr(sys, "frozen", False) and sys.platform == "win32":
+            prefs = ("windows", "patch")
+        elif sys.platform == "darwin":
+            prefs = ("patch", "macos")
+        else:
+            prefs = ("patch", "windows", "macos")
+        for k in prefs:
+            if k in assets:
+                asset_key = k
+                break
     info = assets.get(asset_key) if asset_key else None
     if not isinstance(info, dict) or not info.get("url"):
         return {"ok": False, "message": f"远程清单未提供适合当前平台的下载地址（key={asset_key or 'auto'}）"}
     dl_url = str(info["url"])
-    if manifest_url and not re.match(r"^https?://", dl_url, re.I):
-        dl_url = urllib.parse.urljoin(manifest_url, dl_url)
+    if eff_url and not re.match(r"^https?://", dl_url, re.I):
+        dl_url = urllib.parse.urljoin(eff_url, dl_url)
     try:
-        raw = _http_get_bytes(dl_url, timeout=60, max_bytes=MAX_UPLOAD_BYTES)
+        raw = _http_get_bytes(dl_url, timeout=90, max_bytes=MAX_UPLOAD_BYTES)
     except Exception as e:
         return {"ok": False, "message": f"下载更新包失败：{e}"}
     return apply_update_zip(

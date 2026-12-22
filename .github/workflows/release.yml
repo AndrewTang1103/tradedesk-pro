@@ -24,11 +24,12 @@ jobs:
         run: python -m pip install -r requirements.txt
       - name: Syntax checks (Python & JS)
         run: |
-          python -m py_compile core.py updater.py accounts.py app.py tools/build_releases.py
+          python -m py_compile core.py updater.py accounts.py app.py packing.py quote_xlsx.py tools/build_releases.py tools/publish_release.py
           for f in web/*.js; do node --check "$f"; done
-      - name: Run lifecycle & review tests
+      - name: Run lifecycle & core tests
         run: |
           python tests/test_v7_release_lifecycle.py
+          python tests/test_v7_packing_physics.py
           python tests/test_v7_onboarding_guide.py
           python tests/test_v7_fx_live.py
           python tests/test_accounts.py
@@ -77,11 +78,34 @@ jobs:
     if: startsWith(github.ref, 'refs/tags/v')
     runs-on: ubuntu-latest
     steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
       - uses: actions/download-artifact@v4
         with:
-          path: artifacts
+          path: dist/releases
           merge-multiple: true
-      - uses: softprops/action-gh-release@v2
+      - name: Prepare ASCII public assets & manifest
+        env:
+          PUB_REPO: AndrewTang1103/tradedesk-pro-releases
+          PUB_TAG: ${{ github.ref_name }}
+        run: python tools/publish_release.py --repo "$PUB_REPO" --tag "$PUB_TAG" --dry-run
+      - name: Publish to public no-source Releases repo
+        if: ${{ env.HAS_PUBLIC_TOKEN == 'true' }}
+        env:
+          HAS_PUBLIC_TOKEN: ${{ secrets.RELEASE_PUSH_TOKEN != '' }}
+        uses: softprops/action-gh-release@v2
         with:
+          repository: AndrewTang1103/tradedesk-pro-releases
+          token: ${{ secrets.RELEASE_PUSH_TOKEN }}
+          tag_name: ${{ github.ref_name }}
+          name: TradeDesk Pro ${{ github.ref_name }}
           generate_release_notes: true
-          files: artifacts/*
+          files: dist/releases_public/*
+      - name: Warn if RELEASE_PUSH_TOKEN not configured
+        if: ${{ env.HAS_PUBLIC_TOKEN != 'true' }}
+        env:
+          HAS_PUBLIC_TOKEN: ${{ secrets.RELEASE_PUSH_TOKEN != '' }}
+        run: |
+          echo "::warning::未配置 RELEASE_PUSH_TOKEN Secret，本次仅保留私有仓库构建产物，未自动推送至公开仓库 AndrewTang1103/tradedesk-pro-releases。"

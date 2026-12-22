@@ -203,6 +203,13 @@ def _commercial_default_config() -> dict:
         "plugins": {},
         "news": {"enabled": True, "refresh_minutes": 15, "daily_time": "08:00", "auto_fetch_on_start": True},
         "voice": {"enabled": True, "language": "auto", "use_itn": True},
+        "update": {
+            "channel": "stable",
+            "manifest_url": "https://github.com/AndrewTang1103/tradedesk-pro-releases/releases/latest/download/release-manifest.json",
+            "auto_check": True,
+            "last_checked_at": "",
+            "last_remote_version": "",
+        },
         "legacy_imported": True,
     }
 

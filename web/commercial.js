@@ -262,10 +262,12 @@
       '<div class="panel"><div class="panel-head"><h2>在线检查更新与离线补丁升级</h2><span class="hint">升级前自动备份数据库，零数据丢失</span></div>' +
         '<div class="form">' +
           '<label class="field"><span>远程更新清单地址（release-manifest.json）</span>' +
-            '<input class="input" id="updManifestUrl" value="' + esc(u.manifest_url || '') + '" placeholder="https://your-server.example.com/releases/release-manifest.json">' +
+            '<input class="input" id="updManifestUrl" value="' + esc(u.manifest_url || '') + '" placeholder="https://github.com/AndrewTang1103/tradedesk-pro-releases/releases/latest/download/release-manifest.json">' +
           '</label>' +
+          '<label class="v7-check-row"><input type="checkbox" id="updAutoCheck"' + (u.auto_check !== false ? ' checked' : '') + '><span>启动软件时自动静默检查新版本</span></label>' +
           '<div class="form-actions">' +
             '<button type="button" class="btn btn-sm" id="btnUpdSaveCfg">保存更新源</button>' +
+            '<button type="button" class="btn btn-sm" id="btnUpdResetUrl">恢复官方更新源</button>' +
             '<button type="button" class="btn btn-primary btn-sm" id="btnUpdCheckNow">立即检查更新</button>' +
           '</div>' +
           checkBox +
@@ -411,8 +413,18 @@
       }
       if (e.target.id === 'btnUpdSaveCfg') {
         const url = (($('updManifestUrl') || {}).value || '').trim();
-        const r = await api('/api/system/update/config', { manifest_url: url });
+        const autoChk = !!(($('updAutoCheck') || {}).checked);
+        const r = await api('/api/system/update/config', { manifest_url: url, auto_check: autoChk });
         toast(r.message, !r.ok);
+        await loadOverview(true);
+        return;
+      }
+      if (e.target.id === 'btnUpdResetUrl') {
+        const defUrl = (st.upd && st.upd.default_manifest_url) || 'https://github.com/AndrewTang1103/tradedesk-pro-releases/releases/latest/download/release-manifest.json';
+        const inp = $('updManifestUrl');
+        if (inp) inp.value = defUrl;
+        const r = await api('/api/system/update/config', { manifest_url: defUrl, auto_check: true });
+        toast(r.ok ? '已恢复官方公开更新源' : r.message, !r.ok);
         await loadOverview(true);
         return;
       }
@@ -435,7 +447,8 @@
         e.target.textContent = '正在下载并安装…';
         try {
           const r = await api('/api/system/update/apply_remote', { manifest_url: url || null });
-          toast(r.message, !r.ok);
+          const tip = (r && r.ok && r.auto_restarting) ? '新版已就绪，软件将在 2 秒后自动重启完成替换，请稍候…' : r.message;
+          toast(tip, !r.ok);
           st.updCheck = r;
           await loadOverview(true);
         } finally {
@@ -453,7 +466,8 @@
         reader.onload = async () => {
           try {
             const r = await api('/api/system/update/upload', { filename: file.name, data_base64: reader.result });
-            toast(r.message, !r.ok);
+            const tip = (r && r.ok && r.auto_restarting) ? '新版已就绪，软件将在 2 秒后自动重启完成替换，请稍候…' : r.message;
+            toast(tip, !r.ok);
             await loadOverview(true);
           } catch (err) {
             showError(err);
@@ -481,6 +495,12 @@
       if (e.target.id === 'insAutoStart') {
         const r = await api('/api/commercial/desktop', { action: e.target.checked ? 'autostart_on' : 'autostart_off' });
         toast(r.message, !r.ok);
+        return;
+      }
+      if (e.target.id === 'updAutoCheck') {
+        const r = await api('/api/system/update/config', { auto_check: !!e.target.checked });
+        toast(r.message, !r.ok);
+        if (st.upd) st.upd.auto_check = !!e.target.checked;
       }
     };
   }

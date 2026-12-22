@@ -144,6 +144,11 @@ for _d in (DATA, ATT_DIR, EML_DIR, LOG_DIR, DB_PATH.parent):
 
 # ---------------------------------------------------------------- 配置
 
+PUBLIC_RELEASES_REPO = "AndrewTang1103/tradedesk-pro-releases"
+DEFAULT_UPDATE_MANIFEST_URL = (
+    f"https://github.com/{PUBLIC_RELEASES_REPO}/releases/latest/download/release-manifest.json"
+)
+
 DEFAULT_CONFIG = {
     "imap": {
         "enabled": False,
@@ -243,8 +248,8 @@ DEFAULT_CONFIG = {
     },
     "update": {
         "channel": "stable",
-        "manifest_url": "",
-        "auto_check": False,
+        "manifest_url": DEFAULT_UPDATE_MANIFEST_URL,
+        "auto_check": True,
         "last_checked_at": "",
         "last_remote_version": "",
     },

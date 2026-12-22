@@ -153,11 +153,133 @@ def test_standard_entry_flow() -> None:
     check("/api/system/version" in sh and "v7-ver-link" in sh, "ui_shell.js 侧栏底部挂载可点击版本与检查更新入口")
 
 
+def test_public_channel_and_onedir_swap() -> None:
+    print("5. 默认公开更新源回退、相对路径拼接与平台资产选择")
+    import core
+    import updater
+
+    check(core.DEFAULT_UPDATE_MANIFEST_URL.endswith("/tradedesk-pro-releases/releases/latest/download/release-manifest.json"),
+          "core.DEFAULT_UPDATE_MANIFEST_URL 指向无源码公开 Releases 仓库")
+    check(core.DEFAULT_CONFIG["update"]["auto_check"] is True, "DEFAULT_CONFIG 默认启用启动静默检查更新")
+
+    # 相对 URL 拼接（即使调用 apply_remote_update(None) 也基于 effective_manifest_url 拼接）
+    fake_base = "https://github.com/AndrewTang1103/tradedesk-pro-releases/releases/latest/download/release-manifest.json"
+    fake_manifest = json.dumps({
+        "version": "9.9.9",
+        "notes": ["模拟远端更新"],
+        "assets": {
+            "windows": {"filename": "TradeDesk-Pro-v9.9.9-Windows-x64.zip", "url": "TradeDesk-Pro-v9.9.9-Windows-x64.zip", "sha256": ""},
+            "patch": {"filename": "TradeDesk-Pro-v9.9.9-UpdatePatch.zip", "url": "TradeDesk-Pro-v9.9.9-UpdatePatch.zip", "sha256": ""},
+        },
+    }).encode("utf-8")
+    seen_urls = []
+
+    def fake_get(url, timeout=20, max_bytes=0):
+        seen_urls.append(url)
+        if url.endswith("release-manifest.json"):
+            return fake_manifest
+        buf = io.BytesIO()
+        with zipfile.ZipFile(buf, "w") as zf:
+            zf.writestr("VERSION.json", json.dumps({"version": "9.9.9"}))
+            zf.writestr("web/ok.txt", "ok")
+        return buf.getvalue()
+
+    with mock.patch.object(core, "load_config", return_value={"update": {"manifest_url": fake_base}}), \
+            mock.patch.object(core, "save_config"), \
+            mock.patch.object(updater, "_http_get_bytes", side_effect=fake_get), \
+            mock.patch.object(updater, "apply_update_zip", return_value={"ok": True, "mode": "mocked"}) as mock_apply:
+        res_src = updater.apply_remote_update(None)
+    check(res_src.get("ok") and len(seen_urls) == 2
+          and seen_urls[1] == "https://github.com/AndrewTang1103/tradedesk-pro-releases/releases/latest/download/TradeDesk-Pro-v9.9.9-UpdatePatch.zip"
+          and mock_apply.called and mock_apply.call_args.kwargs.get("source") == "remote:patch",
+          "源码/默认模式下 apply_remote_update(None) 正确拼接相对 URL 并选择 patch")
+
+    seen_urls.clear()
+    with mock.patch.object(core, "load_config", return_value={"update": {"manifest_url": fake_base}}), \
+            mock.patch.object(core, "save_config"), \
+            mock.patch.object(sys, "frozen", True, create=True), \
+            mock.patch.object(sys, "platform", "win32"), \
+            mock.patch.object(updater, "_http_get_bytes", side_effect=fake_get), \
+            mock.patch.object(updater, "apply_update_zip", return_value={"ok": True, "mode": "mocked"}) as mock_apply:
+        updater.apply_remote_update(None)
+    check(len(seen_urls) == 2
+          and seen_urls[1].endswith("TradeDesk-Pro-v9.9.9-Windows-x64.zip")
+          and mock_apply.call_args.kwargs.get("source") == "remote:windows",
+          "冻结 Windows 模式下 apply_remote_update(None) 优先选择完整 windows 包")
+
+    print("6. Windows --onedir 全量热替换暂存与保护校验")
+    buf = io.BytesIO()
+    with zipfile.ZipFile(buf, "w") as zf:
+        zf.writestr("TradeDesk-v7.2.4/外贸工作台.exe", b"MZ-FAKE-EXE")
+        zf.writestr("TradeDesk-v7.2.4/_internal/packing.py", "# new packing")
+        zf.writestr("TradeDesk-v7.2.4/VERSION.json", json.dumps({"version": "7.2.4"}))
+        zf.writestr("TradeDesk-v7.2.4/config.json", '{"should_skip": true}')
+        zf.writestr("TradeDesk-v7.2.4/data/inquiries.db", b"EVIL-DB")
+    with tempfile.TemporaryDirectory() as tmp:
+        troot = Path(tmp)
+        (troot / "data").mkdir(parents=True, exist_ok=True)
+        db_file = troot / "data" / "inquiries.db"
+        conn = sqlite3.connect(str(db_file))
+        conn.execute("CREATE TABLE keep (v TEXT)")
+        conn.execute("INSERT INTO keep VALUES ('ok')")
+        conn.commit()
+        conn.close()
+        orig_base, orig_db = core.BASE, core.DB_PATH
+        try:
+            core.BASE = troot
+            core.DB_PATH = db_file
+            with mock.patch.object(sys, "platform", "win32"):
+                res_swap = updater.apply_update_zip(
+                    buf.getvalue(),
+                    filename="TradeDesk-Pro-v7.2.4-Windows-x64.zip",
+                    source="remote:windows",
+                    target_root=troot,
+                    force_frozen=True,
+                    launch_swap=False,
+                )
+            stage_dir = Path(res_swap.get("stage_dir") or "")
+            bat_text = Path(res_swap.get("swap_script") or "").read_text(encoding="utf-8")
+            check(res_swap.get("ok") and res_swap.get("mode") == "frozen_onedir_swap",
+                  "Windows 冻结完整包进入 frozen_onedir_swap 模式")
+            check((stage_dir / "外贸工作台.exe").exists() and (stage_dir / "_internal" / "packing.py").exists(),
+                  "暂存目录同时包含 外贸工作台.exe 与 _internal/packing.py")
+            check(not (stage_dir / "config.json").exists() and not (stage_dir / "data" / "inquiries.db").exists(),
+                  "暂存阶段严格跳过 config.json 与 data/inquiries.db")
+            check("robocopy" in bat_text and "ping -n" in bat_text and "timeout /t" not in bat_text,
+                  "apply_update.bat 使用 ping 等待并用 robocopy 镜像替换 _internal/")
+        finally:
+            core.BASE, core.DB_PATH = orig_base, orig_db
+
+    print("7. tools/publish_release.py 纯 ASCII 资产与公开 manifest 生成")
+    sys.path.insert(0, str(ROOT / "tools"))
+    import publish_release  # noqa: E402
+    with tempfile.TemporaryDirectory() as tmp:
+        td = Path(tmp)
+        rdir = td / "releases"
+        pdir = td / "public"
+        rdir.mkdir(parents=True, exist_ok=True)
+        (rdir / "外贸工作台-Pro-v7.2.4-Windows-x64.zip").write_bytes(b"win-zip-bytes")
+        (rdir / "外贸工作台-Pro-v7.2.4-macOS-AppleSilicon.zip").write_bytes(b"mac-zip-bytes")
+        (rdir / "外贸工作台-Pro-v7.2.4-UpdatePatch.zip").write_bytes(b"patch-zip-bytes")
+        mp, mf = publish_release.prepare_public_assets(
+            "AndrewTang1103/tradedesk-pro-releases", "v7.2.4",
+            version="7.2.4", releases_dir=rdir, out_dir=pdir,
+        )
+        check(mp.exists() and mf["version"] == "7.2.4" and len(mf["assets"]) == 3,
+              "publish_release 成功生成公开版 release-manifest.json（含 3 端资产）")
+        check(all(a["filename"].isascii() and a["url"].startswith("https://github.com/AndrewTang1103/tradedesk-pro-releases/releases/download/v7.2.4/")
+                  for a in mf["assets"].values()),
+              "所有公开资产使用纯 ASCII 文件名与完整绝对公网 URL")
+        check(mf["assets"]["windows"]["sha256"] == updater.sha256_bytes(b"win-zip-bytes"),
+              "公开 manifest SHA-256 与实际文件完全一致")
+
+
 def main() -> int:
     test_version_and_docs()
     test_semver_and_migrations()
     test_remote_check_and_offline_patch()
     test_standard_entry_flow()
+    test_public_channel_and_onedir_swap()
     print(f"\n总计：通过 {PASS} 项，失败 {FAIL} 项")
     return 0 if FAIL == 0 else 1
 
