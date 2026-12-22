@@ -20,7 +20,7 @@
       title: '外贸板材装柜方案',
       quotation_id: 0,
       container_code: '40HQ',
-      weight_limit_kg: 20000,
+      weight_limit_kg: 26500,
       pallet_fee_cny: 4000,
       items: [
         { profile_code: 'SW-PU-RW-1000', name: '聚氨酯侧封岩棉板-1000mm宽', kind: 'sandwich_wall', thickness_mm: 100, width_mm: 1000, length_m: 10.0, qty_sqm: 960, weight_kg_m2: 23.67 },
@@ -32,12 +32,31 @@
 
   const num = (v, d = 2) => (+v || 0).toLocaleString('en-US', { minimumFractionDigits: d, maximumFractionDigits: d });
 
+  function effStackHeight(spec) {
+    if (!spec) return 2400;
+    const h = +spec.inner_h_mm || 2698;
+    const code = String(spec.code || '').toUpperCase();
+    const clearance = code.includes('OT') ? 200 : 298;
+    return Math.min(2400, Math.max(1200, h - clearance));
+  }
+
+  function estimateSandwichWeight(tMm) {
+    return Math.round((8.5 + Math.max(10, +tMm || 50) * 0.12) * 100) / 100;
+  }
+
   async function ensureConfig(force) {
     if (!force && st.cfg) return;
     const [cfg, pls] = await Promise.all([api('/api/packing/config'), api('/api/packing/plans')]);
     st.cfg = cfg;
     st.plans = pls.items || [];
     if (!st.plan.plan_no && cfg.next_plan_no) st.plan.plan_no = cfg.next_plan_no;
+    if (!st.plan.id && (cfg.containers || []).length) {
+      const sp = cfg.containers.find((c) => c.code === st.plan.container_code);
+      if (sp) {
+        st.plan.weight_limit_kg = +sp.max_weight_kg || 26500;
+        st.plan.pallet_fee_cny = sp.default_pallet_fee_cny != null ? +sp.default_pallet_fee_cny : 4000;
+      }
+    }
   }
 
   let vp3d = null;
@@ -110,9 +129,12 @@
   function containerSvg(bin, containerSpec) {
     if (!bin) return '<div class="empty">暂无装载柜体</div>';
     const maxH = +(containerSpec && containerSpec.inner_h_mm) || 2698;
+    const limH = Math.round(+(bin.eff_stack_h_mm || (st.result && st.result.eff_stack_h_mm) || effStackHeight(containerSpec)) || 2400);
     const wPct = Math.min(100, +bin.weight_util_pct || 0);
     const vPct = Math.min(100, +bin.vol_util_pct || 0);
     const colors = ['#0071e3', '#1a7f4b', '#b3470d', '#6a3fb0', '#2c6f78'];
+    const firstIt = (bin.items || [])[0] || {};
+    const bayText = (firstIt.cols || 2) + '排×' + (firstIt.len_bays || 1) + '段';
     let curY = 144;
     const layers = (bin.items || []).map((it, idx) => {
       const h = Math.max(18, Math.round((+it.share || 0.2) * 116));
@@ -127,11 +149,11 @@
 
     return '<div class="pk-svg-box">' +
       '<div class="v7-nc-top" style="margin-bottom:8px"><b>柜 #' + bin.index + ' (' + esc(bin.container_code) + ') 横断面双排托盘堆垛示意</b>' +
-      '<span class="hint">内净高 ' + maxH + 'mm · 单排限高 2400mm · 载重 ' + num(bin.used_weight_kg / 1000, 2) + ' 吨</span></div>' +
+      '<span class="hint">内净高 ' + maxH + 'mm · 限高 ' + limH + 'mm · ' + bayText + ' · 载重 ' + num(bin.used_weight_kg / 1000, 2) + ' 吨</span></div>' +
       '<svg viewBox="0 0 330 162" width="100%" height="156" aria-label="集装箱横断面装柜示意图">' +
         '<rect x="16" y="10" width="298" height="142" rx="6" fill="none" stroke="var(--muted)" stroke-width="2" opacity="0.55"/>' +
         '<line x1="16" y1="22" x2="314" y2="22" stroke="#d97706" stroke-width="1" stroke-dasharray="4 4"/>' +
-        '<text x="310" y="19" text-anchor="end" font-size="9.5" fill="#d97706">2400mm 钢托盘限高线</text>' +
+        '<text x="310" y="19" text-anchor="end" font-size="9.5" fill="#d97706">' + limH + 'mm 钢托盘限高线</text>' +
         layers +
         '<rect x="24" y="146" width="136" height="5" rx="2" fill="var(--muted)"/>' +
         '<rect x="170" y="146" width="136" height="5" rx="2" fill="var(--muted)"/>' +
@@ -192,6 +214,11 @@
     }
 
     const specLabelMap = { '40HQ': '40HQ 高柜', '40GP': '40GP 普柜', '20GP': '20GP 小柜', '40OT': '40OT 开顶' };
+    const curSpec = (cfg.containers || []).find((c) => c.code === st.plan.container_code) || (r && r.container) || null;
+    const specMeta = curSpec
+      ? ('<div class="pk-spec-meta">内净 ' + num(curSpec.inner_len_mm / 1000, 2) + ' × ' + num(curSpec.inner_w_mm / 1000, 2) + ' × ' + num(curSpec.inner_h_mm / 1000, 2) +
+          ' m · 容积 ' + num(curSpec.volume_m3, 1) + ' m³ · 额定载重 ' + num(curSpec.max_weight_kg / 1000, 1) + 't · 托盘限高 ' + Math.round(effStackHeight(curSpec)) + 'mm</div>')
+      : '';
     const specBar = '<div class="pk-spec-wrap"><span>目标柜型</span>' +
       '<div class="v7-pill-tabs" id="pkSpecBar" role="tablist">' +
         '<span class="v7-pill-glider" aria-hidden="true"></span>' +
@@ -199,7 +226,18 @@
           const lbl = specLabelMap[c.code] || c.name || c.code;
           return '<button type="button" class="v7-pill-btn' + (st.plan.container_code === c.code ? ' on' : '') + '" data-pk-spec="' + esc(c.code) + '" title="' + esc(c.name) + '">' + esc(lbl) + '</button>';
         }).join('') +
-      '</div></div>';
+      '</div>' + specMeta + '</div>';
+
+    const warnList = (r && Array.isArray(r.warnings)) ? r.warnings : [];
+    const warningsHtml = warnList.length
+      ? warnList.map((msg) => {
+          const isDanger = String(msg).includes('超长不可装') || String(msg).includes('超宽不可装');
+          const fixBtn = isDanger && st.plan.container_code === '20GP'
+            ? '<button type="button" class="btn btn-sm btn-primary" id="btnPkSwitch40HQ">一键切换至 40HQ 高柜</button>'
+            : '';
+          return '<div class="pk-alert ' + (isDanger ? 'danger' : 'tip') + '"><span>' + esc(msg) + '</span>' + fixBtn + '</div>';
+        }).join('')
+      : '';
 
     const kpis = r ? (
       '<div class="stat-grid" style="margin-bottom:14px">' +
@@ -224,8 +262,16 @@
             '</div>' +
           '</div>' +
           '<div class="sec-title" style="margin-top:14px">待装板材明细</div>' +
-          st.plan.items.map((it, idx) =>
-            '<div class="pk-bin-card">' +
+          st.plan.items.map((it, idx) => {
+            const isSw = String(it.kind || '').startsWith('sandwich');
+            const estW = isSw ? estimateSandwichWeight(it.thickness_mm) : 0;
+            const curW = +it.weight_kg_m2 || 0;
+            const wOff = isSw && estW > 0 && Math.abs(curW - estW) / estW > 0.35;
+            const wHint = wOff
+              ? ('<div class="pk-w-hint"><span>当前单重 ' + num(curW, 2) + ' kg/㎡ 与 ' + (+it.thickness_mm || 50) + 'mm 夹芯板常规自重（约 ' + num(estW, 1) + ' kg/㎡）偏差较大</span>' +
+                  '<button type="button" class="link" data-pk-fixw="' + idx + '" data-w="' + estW + '">按厚度校准</button></div>')
+              : '';
+            return '<div class="pk-bin-card">' +
               '<div class="v7-nc-top" style="margin-bottom:6px"><b>' + (idx + 1) + '. ' + esc(it.name) + '</b><button type="button" class="btn btn-sm btn-danger" data-pk-del="' + idx + '">删</button></div>' +
               '<div class="qt-var-grid">' +
                 '<label class="field"><span>包装口径</span><select class="select pk-it-inp" data-idx="' + idx + '" data-k="kind">' +
@@ -238,9 +284,9 @@
                 '<label class="field"><span>总面积 (㎡)</span><input type="number" step="1" class="input pk-it-inp" data-idx="' + idx + '" data-k="qty_sqm" value="' + esc(it.qty_sqm) + '"></label>' +
                 '<label class="field"><span>单重 (kg/㎡)</span><input type="number" step="0.01" class="input pk-it-inp" data-idx="' + idx + '" data-k="weight_kg_m2" value="' + esc(it.weight_kg_m2) + '"></label>' +
                 '<label class="field"><span>有效宽 (mm)</span><input type="number" step="10" class="input pk-it-inp" data-idx="' + idx + '" data-k="width_mm" value="' + esc(it.width_mm) + '"></label>' +
-              '</div>' +
-            '</div>'
-          ).join('') +
+              '</div>' + wHint +
+            '</div>';
+          }).join('') +
           '<div class="form-actions"><button type="button" class="btn btn-primary" id="btnPkCalc">重新计算配柜</button></div>' +
         '</div>' +
 
@@ -256,6 +302,7 @@
                 '<button type="button" class="btn btn-sm" id="btnPkFeeToQuote"' + (r ? '' : ' disabled') + '>将包装费回填报价单</button>' +
               '</div>' +
             '</div>' +
+            warningsHtml +
             (bins.length ? (
               '<div class="pk-bin-tabs">' +
                 bins.map((b, i) => '<button type="button" class="chip' + (st.activeBin === i ? ' on' : '') + '" data-pk-bin="' + i + '">柜 #' + b.index + ' (' + b.fill_pct + '%)</button>').join('') +
@@ -266,7 +313,7 @@
                 '<tr><td class="cell-main">' + esc(x.name) + '</td><td class="num">' + x.thickness_mm + 'mm</td><td class="num">' + num(x.qty_sqm, 1) + '</td><td class="num">' + num(x.weight_kg, 0) + '</td><td class="num">¥' + num(x.pallet_fee_cny) + '</td></tr>'
               ).join('') +
               '</tbody></table></div>'
-            ) : '<div class="td-empty"><b>请添加板材并点「重新计算配柜」</b>系统将自动按 20t 限重与钢托盘高限输出最省柜方案。</div>') +
+            ) : '<div class="td-empty"><b>' + (warnList.length ? '当前板材无法装入所选柜型' : '请添加板材并点「重新计算配柜」') + '</b>' + (warnList.length ? '请按上方提示切换更大柜型或调整板长。' : '系统将自动按载重上限与钢托盘高限输出最省柜方案。') + '</div>') +
           '</div>' +
 
           (r && (r.items || []).length ? (
@@ -274,9 +321,10 @@
               '<div class="panel-head"><h2>各品项装柜参数核算</h2><button type="button" class="link" id="btnTogglePackRef">' + (st.rulesOpen ? '收起' : '展开') + '</button></div>' +
               '<div class="v7-mask-panel' + (st.rulesOpen ? ' open' : '') + '"><div class="v7-mask-inner">' +
                 '<div class="table-wrap"><table class="table"><thead><tr><th>品项</th><th>包装规格</th><th class="num">单柜上限(㎡)</th><th class="num">占柜系数</th><th>瓶颈</th><th class="num">包装费(¥/㎡)</th></tr></thead><tbody>' +
-                r.items.map((x) =>
-                  '<tr><td class="cell-main">' + esc(x.name) + '</td><td>' + esc(x.pack_desc) + '</td><td class="num">' + num(x.container_cap_sqm, 0) + '</td><td class="num">' + x.container_share + '</td><td><span class="tag neutral">' + esc(x.bottleneck) + '</span></td><td class="num">' + num(x.fee_per_sqm) + '</td></tr>'
-                ).join('') +
+                r.items.map((x) => {
+                  const tagCls = x.cannot_fit ? 'danger' : (x.bottleneck === '限重瓶颈' ? 'warn' : 'neutral');
+                  return '<tr><td class="cell-main">' + esc(x.name) + '</td><td>' + esc(x.pack_desc) + '</td><td class="num">' + (x.cannot_fit ? '—' : num(x.container_cap_sqm, 0)) + '</td><td class="num">' + (x.cannot_fit ? '—' : x.container_share) + '</td><td><span class="tag ' + tagCls + '">' + esc(x.bottleneck) + '</span></td><td class="num">' + (x.cannot_fit ? '—' : num(x.fee_per_sqm)) + '</td></tr>';
+                }).join('') +
                 '</tbody></table></div>' +
               '</div></div>' +
             '</div>'
@@ -415,7 +463,7 @@
       onlyLoading: true,
       includeDrawings: false,
       includeLoading: true,
-      drawerTitle: '40HQ 装柜示意图蓝图预览 · ' + (st.plan.plan_no || st.plan.title || '新方案'),
+      drawerTitle: (st.plan.container_code || '40HQ') + ' 装柜示意图蓝图预览 · ' + (st.plan.plan_no || st.plan.title || '新方案'),
     });
   }
 
@@ -429,9 +477,32 @@
         if (code && code !== st.plan.container_code) {
           st.plan.container_code = code;
           const sp = ((st.cfg && st.cfg.containers) || []).find((c) => c.code === code);
-          if (sp) st.plan.pallet_fee_cny = sp.default_pallet_fee_cny;
+          if (sp) {
+            st.plan.pallet_fee_cny = sp.default_pallet_fee_cny;
+            st.plan.weight_limit_kg = +sp.max_weight_kg || 26500;
+          }
           host.querySelectorAll('[data-pk-spec]').forEach((b) => b.classList.toggle('on', b.dataset.pkSpec === code));
           if (window.TDFramework && TDFramework.syncPillGlider) TDFramework.syncPillGlider($('pkSpecBar'));
+          runCalc();
+        }
+        return;
+      }
+      if (e.target.id === 'btnPkSwitch40HQ') {
+        st.plan.container_code = '40HQ';
+        const sp = ((st.cfg && st.cfg.containers) || []).find((c) => c.code === '40HQ');
+        if (sp) {
+          st.plan.pallet_fee_cny = sp.default_pallet_fee_cny;
+          st.plan.weight_limit_kg = +sp.max_weight_kg || 26500;
+        }
+        runCalc();
+        return;
+      }
+      const fixWBtn = e.target.closest('[data-pk-fixw]');
+      if (fixWBtn) {
+        const it = st.plan.items[+fixWBtn.dataset.pkFixw];
+        if (it) {
+          it.weight_kg_m2 = +fixWBtn.dataset.w || estimateSandwichWeight(it.thickness_mm);
+          toast('已将「' + it.name + '」单重校准为 ' + it.weight_kg_m2 + ' kg/㎡');
           runCalc();
         }
         return;

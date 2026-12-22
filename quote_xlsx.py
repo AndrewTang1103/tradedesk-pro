@@ -420,18 +420,37 @@ def _bundle_capacity_per_40hq(it: dict) -> dict:
     eff_w = max(0.25, float(it.get("width_mm") or 1000) / 1000.0)
     len_m = max(1.0, float(it.get("length_m") or 11.9))
     area_per_pc = eff_w * len_m
+    len_bays = max(1, int(math.floor((12032.0 - 80.0 + 60.0) / (len_m * 1000.0 + 60.0))))
+    cols = max(1, int(math.floor((2352.0 - 40.0 + 10.0) / max(eff_w * 1000.0 + 10.0, 200.0))))
     roof = _is_roof_item(it)
     pkind = str(it.get("panel_kind") or "")
     prule = str(it.get("pack_rule_code") or "")
     if pkind == "single" or prule.startswith("single"):
         cap_sqm = float(it.get("pack_cap_sqm") or (20000.0 / max(1.0, float(it.get("weight_kg_m2") or 5))))
         pcs_cap = max(20, int(math.floor(cap_sqm / area_per_pc)))
-        return {"roof": False, "area_per_pc": area_per_pc, "pcs_per_40hq": pcs_cap, "pcs_per_col": math.ceil(pcs_cap / 2)}
+        return {
+            "roof": False,
+            "area_per_pc": area_per_pc,
+            "pcs_per_40hq": pcs_cap,
+            "pcs_per_col": math.ceil(pcs_cap / max(1, cols * len_bays)),
+            "len_bays": len_bays,
+            "cols": cols,
+        }
     if roof:
-        pcs_per_col = _ROOF_BUNDLE_MAP.get(int(round(t))) or max(6, int(math.floor(2400.0 / (t * 2 + 42))) * 2)
-        return {"roof": True, "area_per_pc": area_per_pc, "pcs_per_40hq": pcs_per_col * 2, "pcs_per_col": pcs_per_col}
-    pcs_per_col = max(6, int(math.floor(2400.0 / t)))
-    return {"roof": False, "area_per_pc": area_per_pc, "pcs_per_40hq": pcs_per_col * 2, "pcs_per_col": pcs_per_col}
+        pcs_per_col = _ROOF_BUNDLE_MAP.get(int(round(t))) or max(6, int(math.floor((2400.0 + 42.0) / (t * 2.0 + 42.0))) * 2)
+    else:
+        pcs_per_col = max(6, int(math.floor(2400.0 / t)))
+    pcs_vol = pcs_per_col * cols * len_bays
+    unit_w = float(it.get("weight_kg_m2") or 0.0)
+    pcs_wt = max(1, int(math.floor((26500.0 / unit_w) / area_per_pc))) if unit_w > 0 else pcs_vol
+    return {
+        "roof": roof,
+        "area_per_pc": area_per_pc,
+        "pcs_per_40hq": min(pcs_vol, pcs_wt),
+        "pcs_per_col": pcs_per_col,
+        "len_bays": len_bays,
+        "cols": cols,
+    }
 
 
 def _compute_loading_plan(items: list[dict], is_en: bool) -> dict:

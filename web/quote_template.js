@@ -81,19 +81,29 @@
     const effW = Math.max(0.25, Number(it.width_mm || 1000) / 1000);
     const lenM = Math.max(1, Number(it.length_m || 11.9));
     const areaPerPc = effW * lenM;
+    const lenBays = Math.max(1, Math.floor((12032 - 80 + 60) / (lenM * 1000 + 60)));
+    const cols = Math.max(1, Math.floor((2352 - 40 + 10) / Math.max(effW * 1000 + 10, 200)));
     const roof = isRoofItem(it);
     if (it.panel_kind === 'single' || (it.pack_rule_code || '').startsWith('single')) {
       const capSqm = Number(it.pack_cap_sqm || (20000 / Math.max(1, Number(it.weight_kg_m2 || 5))));
       const pcsCap = Math.max(20, Math.floor(capSqm / areaPerPc));
-      return { roof: false, areaPerPc, pcsPer40HQ: pcsCap, pcsPerCol: Math.ceil(pcsCap / 2), stepMm: Math.max(2.5, Number(it.thickness_mm || 0.5) * 4) };
+      return { roof: false, areaPerPc, pcsPer40HQ: pcsCap, pcsPerCol: Math.ceil(pcsCap / Math.max(1, cols * lenBays)), stepMm: Math.max(2.5, Number(it.thickness_mm || 0.5) * 4), lenBays, cols };
     }
-    let pcsPerCol = 24;
-    if (roof) {
-      pcsPerCol = ROOF_BUNDLE_MAP[Math.round(t)] || Math.max(6, Math.floor(2400 / (t * 2 + 42)) * 2);
-      return { roof: true, areaPerPc, pcsPer40HQ: pcsPerCol * 2, pcsPerCol, stepMm: (2400 / pcsPerCol) };
-    }
-    pcsPerCol = Math.max(6, Math.floor(2400 / t));
-    return { roof: false, areaPerPc, pcsPer40HQ: pcsPerCol * 2, pcsPerCol, stepMm: t };
+    const pcsPerCol = roof
+      ? (ROOF_BUNDLE_MAP[Math.round(t)] || Math.max(6, Math.floor((2400 + 42) / (t * 2 + 42)) * 2))
+      : Math.max(6, Math.floor(2400 / t));
+    const pcsVol = pcsPerCol * cols * lenBays;
+    const unitW = Number(it.weight_kg_m2 || 0);
+    const pcsWt = unitW > 0 ? Math.max(1, Math.floor((26500 / unitW) / areaPerPc)) : pcsVol;
+    return {
+      roof,
+      areaPerPc,
+      pcsPer40HQ: Math.min(pcsVol, pcsWt),
+      pcsPerCol,
+      stepMm: roof ? (2400 / pcsPerCol) : t,
+      lenBays,
+      cols,
+    };
   }
 
   function enPanelLabel(it, isLong) {
@@ -213,22 +223,34 @@
   function buildSideViewSvg(lenM, isEn) {
     const innerL = 12032;
     const bundleL = Math.round(lenM * 1000);
-    const gapMm = Math.max(0, innerL - bundleL);
-    const ratio = Math.min(0.96, Math.max(0.45, bundleL / innerL));
+    const lenBays = Math.max(1, Math.floor((innerL - 80 + 60) / (bundleL + 60)));
+    const occupiedL = bundleL * lenBays + (lenBays - 1) * 60;
+    const gapMm = Math.max(0, innerL - occupiedL);
     const bx = 42;
     const bw = 380;
-    const bLenW = Math.round((bw - 12) * ratio);
+    const usableW = bw - 12;
+    const singleW = Math.max(32, Math.round(usableW * Math.min(0.96, bundleL / innerL)));
+    const gapPx = Math.max(3, Math.round(usableW * (60 / innerL)));
+    const totalDrawW = singleW * lenBays + gapPx * (lenBays - 1);
+    let rects = '';
+    for (let i = 0; i < lenBays; i++) {
+      const rx = bx + 4 + i * (singleW + gapPx);
+      rects += '<rect x="' + rx + '" y="46" width="' + singleW + '" height="54" fill="#e2e8f0" stroke="#475569" stroke-width="1.4"/>' +
+        '<text x="' + (rx + singleW / 2) + '" y="76" text-anchor="middle" font-size="10.5" font-weight="600" fill="#0f172a">' +
+        (lenBays >= 2 ? ('#' + (i + 1) + ' L=' + bundleL) : ((isEn ? 'Bundle L = ' : '板材包件 L = ') + bundleL)) + '</text>';
+    }
+    const dimLabel = (lenBays >= 2 ? (lenBays + ' × ' + bundleL) : String(bundleL)) +
+      (isEn ? ' · End clearance approx. ' : ' · 打包前两端合计余量约 ') + gapMm + ' mm';
     return '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 470 155" width="470" height="155" style="width:100%;height:auto;display:block">' +
       '<defs><marker id="sarr" viewBox="0 0 10 10" refX="5" refY="5" markerWidth="5" markerHeight="5" orient="auto-start-reverse"><path d="M 0 1.5 L 10 5 L 0 8.5 z" fill="#334155"/></marker></defs>' +
       '<line x1="' + bx + '" y1="18" x2="' + (bx + bw) + '" y2="18" stroke="#334155" stroke-width="1" marker-start="url(#sarr)" marker-end="url(#sarr)"/>' +
       '<rect x="' + (bx + bw / 2 - 58) + '" y="9" width="116" height="16" fill="#fff"/>' +
       '<text x="' + (bx + bw / 2) + '" y="21" text-anchor="middle" font-size="10.5" fill="#1e293b">' + (isEn ? '12032 (Inner L)' : '12032 (柜内长)') + '</text>' +
       '<rect x="' + bx + '" y="28" width="' + bw + '" height="88" fill="#f8fafc" stroke="#1e293b" stroke-width="2"/>' +
-      '<rect x="' + (bx + 4) + '" y="46" width="' + bLenW + '" height="54" fill="#e2e8f0" stroke="#475569" stroke-width="1.4"/>' +
-      '<text x="' + (bx + 4 + bLenW / 2) + '" y="76" text-anchor="middle" font-size="11" font-weight="600" fill="#0f172a">' + (isEn ? 'Bundle L = ' : '板材包件 L = ') + bundleL + '</text>' +
+      rects +
       '<text x="' + (bx + bw + 8) + '" y="76" font-size="10.5" fill="#334155">' + (isEn ? 'Door' : '柜门') + '</text>' +
-      '<line x1="' + (bx + 4) + '" y1="126" x2="' + (bx + 4 + bLenW) + '" y2="126" stroke="#334155" stroke-width="1" marker-start="url(#sarr)" marker-end="url(#sarr)"/>' +
-      '<text x="' + (bx + bw / 2) + '" y="141" text-anchor="middle" font-size="10.5" fill="#334155">' + bundleL + (isEn ? ' · End clearance approx. ' : ' · 打包前两端合计余量约 ') + gapMm + ' mm</text>' +
+      '<line x1="' + (bx + 4) + '" y1="126" x2="' + (bx + 4 + Math.min(usableW, totalDrawW)) + '" y2="126" stroke="#334155" stroke-width="1" marker-start="url(#sarr)" marker-end="url(#sarr)"/>' +
+      '<text x="' + (bx + bw / 2) + '" y="141" text-anchor="middle" font-size="10.5" fill="#334155">' + dimLabel + '</text>' +
     '</svg>';
   }
 

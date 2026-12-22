@@ -121,16 +121,25 @@ def ensure(c) -> None:
             )
 
 
-def _lookup_bundle_pcs(kind: str, thickness_mm: float, rule_row: dict) -> int:
-    tbl = rule_row.get("table") or []
+def _container_eff_stack_h(container: dict, rule_max_h: float = 2400.0) -> float:
+    inner_h = float(container.get("inner_h_mm") or 2698.0)
+    code = str(container.get("code") or "").upper()
+    clearance = 200.0 if "OT" in code else 298.0
+    return min(float(rule_max_h or 2400.0), max(1200.0, inner_h - clearance))
+
+
+def _lookup_bundle_pcs(kind: str, thickness_mm: float, rule_row: dict, eff_stack_h: float | None = None) -> int:
+    rule_max_h = float(rule_row.get("bundle_max_h_mm") or 2400.0)
+    max_h = float(eff_stack_h) if (eff_stack_h and eff_stack_h > 0) else rule_max_h
     t = float(thickness_mm or 50)
-    for r in tbl:
-        if abs(float(r["thickness_mm"]) - t) < 1e-6:
-            return int(r["pcs_per_bundle"])
-    max_h = float(rule_row.get("bundle_max_h_mm") or 2400)
+    if abs(max_h - rule_max_h) < 15.0:
+        tbl = rule_row.get("table") or []
+        for r in tbl:
+            if abs(float(r["thickness_mm"]) - t) < 1e-6:
+                return int(r["pcs_per_bundle"])
     if kind == "sandwich_roof":
-        wave = float(rule_row.get("wave_h_mm") or 42)
-        return max(1, int(math.floor(max_h / max(t * 2 + wave, 1.0)) * 2))
+        wave = float(rule_row.get("wave_h_mm") or 42.0)
+        return max(2, int(math.floor((max_h + wave) / max(t * 2.0 + wave, 1.0))) * 2)
     return max(1, int(math.floor(max_h / max(t, 1.0))))
 
 
@@ -142,43 +151,95 @@ def evaluate_item_capacity(item: dict, container: dict, rules_map: dict, weight_
     length_m = float(item.get("length_m") or 10.0)
     qty_sqm = max(0.0, float(item.get("qty_sqm") or 0))
     unit_w = max(0.01, float(item.get("weight_kg_m2") or 12.0))
-    w_lim = float(weight_limit_override or rule.get("weight_limit_kg") or container.get("max_weight_kg") or 20000)
-    pallet_fee = float(pallet_fee_override if pallet_fee_override is not None else (rule.get("pallet_fee_cny") or container.get("default_pallet_fee_cny") or 4000))
-    cols = int(rule.get("pallet_cols") or 2)
+    if weight_limit_override is not None and float(weight_limit_override) > 0:
+        w_lim = float(weight_limit_override)
+    else:
+        w_lim = float(container.get("max_weight_kg") or rule.get("weight_limit_kg") or 20000.0)
+    pallet_fee = float(pallet_fee_override if pallet_fee_override is not None else (container.get("default_pallet_fee_cny") if container.get("default_pallet_fee_cny") is not None else (rule.get("pallet_fee_cny") or 4000)))
+
+    inner_len_mm = float(container.get("inner_len_mm") or 12032.0)
+    inner_w_mm = float(container.get("inner_w_mm") or 2352.0)
+    usable_len_mm = max(1000.0, inner_len_mm - 80.0)
+    usable_w_mm = max(1000.0, inner_w_mm - 40.0)
+    bay_gap_mm = 60.0
+    col_gap_mm = 10.0
+    len_mm = max(100.0, length_m * 1000.0)
 
     warnings = []
-    max_len_m = float(container.get("inner_len_mm") or 12032) / 1000.0
-    if length_m > max_len_m - 0.15:
-        warnings.append(f"板长 {length_m:.2f}m 接近或超出 {container['code']} 内长 {max_len_m:.2f}m")
+    oversize_length = len_mm > usable_len_mm
+    oversize_width = w_mm > usable_w_mm
 
-    if kind in ("sandwich_wall", "sandwich_roof"):
-        pcs_bundle = _lookup_bundle_pcs(kind, t_mm, rule)
+    if oversize_length:
+        len_bays = 0
+        warnings.append(
+            f"【超长不可装】板长 {length_m:.2f}m 超出 {container['code']} 可用内长 {usable_len_mm/1000:.2f}m"
+            f"（柜内净长 {inner_len_mm/1000:.2f}m），无法装入，请切换 40GP/40HQ 或将板长缩至 ≤ {usable_len_mm/1000:.2f}m"
+        )
+    else:
+        len_bays = max(1, int(math.floor((usable_len_mm + bay_gap_mm) / (len_mm + bay_gap_mm))))
+        if len_bays == 1 and usable_len_mm * 0.48 < len_mm <= usable_len_mm * 0.56:
+            opt_len = math.floor(((usable_len_mm - bay_gap_mm) / 2.0) / 50.0) * 0.05
+            warnings.append(
+                f"【省柜建议】板长 {length_m:.2f}m 在 {container['code']} 内仅能纵向装 1 段"
+                f"（浪费约 {(inner_len_mm - len_mm)/1000:.2f}m 柜长）；若工艺允许微调至 ≤ {opt_len:.2f}m，可前后装 2 段，单柜装量直接翻倍"
+            )
+
+    if oversize_width:
+        cols = 0
+        warnings.append(f"【超宽不可装】有效宽 {w_mm:.0f}mm 超出 {container['code']} 可用内宽 {usable_w_mm:.0f}mm")
+    else:
+        cols = max(1, int(math.floor((usable_w_mm + col_gap_mm) / max(w_mm + col_gap_mm, 200.0))))
+
+    eff_stack_h = _container_eff_stack_h(container, float(rule.get("bundle_max_h_mm") or 2400.0))
+    total_wt = round(qty_sqm * unit_w, 2)
+    cannot_fit = oversize_length or oversize_width
+
+    if cannot_fit:
+        pcs_bundle = 0
+        vol_cap_sqm = 0.0
+        wt_cap_sqm = round(w_lim / unit_w, 2)
+        cap_sqm = 0.0
+        bottleneck = "超长/超宽不可装"
+        fee_per_sqm = 0.0
+        container_share = 0.0
+        vol_share = 0.0
+        wt_share = round(total_wt / max(w_lim, 1e-6), 4)
+        est_fee = 0.0
+        pack_desc = f"无法装入 {container['code']}（尺寸超出柜内净空）"
+    elif kind in ("sandwich_wall", "sandwich_roof"):
+        pcs_bundle = _lookup_bundle_pcs(kind, t_mm, rule, eff_stack_h)
         w_m = max(0.2, w_mm / 1000.0)
-        vol_cap_sqm = round(pcs_bundle * length_m * w_m * cols, 2)
+        vol_cap_sqm = round(pcs_bundle * length_m * w_m * cols * len_bays, 2)
         wt_cap_sqm = round(w_lim / unit_w, 2)
         cap_sqm = min(vol_cap_sqm, wt_cap_sqm) if wt_cap_sqm > 0 else vol_cap_sqm
         bottleneck = "体积/托盘高限" if vol_cap_sqm <= wt_cap_sqm else "限重瓶颈"
-        fee_per_sqm = round(pallet_fee / vol_cap_sqm, 4) if vol_cap_sqm > 0 else 0.0
-        pack_desc = f"钢托盘 · 每包{pcs_bundle}块 · 2排 · 单柜上限{cap_sqm:.0f}㎡"
+        fee_per_sqm = round(pallet_fee / cap_sqm, 4) if cap_sqm > 0 else 0.0
+        bundles_per_box = cols * len_bays
+        pack_desc = f"钢托盘 · 每包{pcs_bundle}块 · {cols}排×{len_bays}段({bundles_per_box}包) · 限高{eff_stack_h:.0f}mm · 单柜上限{cap_sqm:.0f}㎡"
+        container_share = round(qty_sqm / max(cap_sqm, 1e-6), 4)
+        vol_share = round(qty_sqm / max(vol_cap_sqm, 1e-6), 4)
+        wt_share = round(total_wt / max(w_lim, 1e-6), 4)
+        est_fee = round(qty_sqm * fee_per_sqm, 2)
     else:
         pcs_bundle = 0
         wt_cap_sqm = round(w_lim / unit_w, 2)
-        vcap = float(item.get("pack_cap_sqm") or rule.get("volume_cap_sqm") or 0)
-        if vcap > 0:
-            cap_sqm = min(vcap, wt_cap_sqm)
-            bottleneck = "体积上限" if vcap <= wt_cap_sqm else "限重瓶颈"
+        raw_vcap = float(item.get("pack_cap_sqm") or rule.get("volume_cap_sqm") or 0)
+        if raw_vcap > 0:
+            vol_ratio = min(1.0, float(container.get("volume_m3") or 76.3) / 76.3)
+            scaled_vcap = round(raw_vcap * vol_ratio, 2)
+            cap_sqm = min(scaled_vcap, wt_cap_sqm)
+            bottleneck = "体积上限" if scaled_vcap <= wt_cap_sqm else "限重瓶颈"
+            vol_cap_sqm = scaled_vcap
         else:
             cap_sqm = wt_cap_sqm
             bottleneck = "限重瓶颈"
-        vol_cap_sqm = cap_sqm
+            vol_cap_sqm = wt_cap_sqm
         fee_per_sqm = 0.0
-        pack_desc = f"紧贴裸装/木垫 · 单柜按{w_lim/1000:.1f}t上限可装{cap_sqm:.0f}㎡"
-
-    total_wt = round(qty_sqm * unit_w, 2)
-    container_share = round(qty_sqm / max(cap_sqm, 1e-6), 4)
-    vol_share = round(qty_sqm / max(vol_cap_sqm, 1e-6), 4)
-    wt_share = round(total_wt / max(w_lim, 1e-6), 4)
-    est_fee = round(qty_sqm * fee_per_sqm, 2)
+        pack_desc = f"紧贴裸装/木垫 · {cols}排×{len_bays}段 · 单柜按{w_lim/1000:.1f}t/容积上限可装{cap_sqm:.0f}㎡"
+        container_share = round(qty_sqm / max(cap_sqm, 1e-6), 4)
+        vol_share = round(qty_sqm / max(vol_cap_sqm, 1e-6), 4)
+        wt_share = round(total_wt / max(w_lim, 1e-6), 4)
+        est_fee = round(qty_sqm * fee_per_sqm, 2)
 
     return {
         "profile_code": item.get("profile_code") or "",
@@ -202,6 +263,12 @@ def evaluate_item_capacity(item: dict, container: dict, rules_map: dict, weight_
         "pallet_fee_cny": est_fee,
         "pack_desc": pack_desc,
         "warnings": warnings,
+        "len_bays": len_bays,
+        "cols": cols,
+        "eff_stack_h_mm": round(eff_stack_h, 0),
+        "cannot_fit": cannot_fit,
+        "oversize_length": oversize_length,
+        "oversize_width": oversize_width,
     }
 
 
@@ -225,10 +292,19 @@ def calculate_packing(c, payload: dict) -> dict:
 
     raw_items = [x for x in (payload.get("items") or []) if float(x.get("qty_sqm") or 0) > 0]
     evaluated = [evaluate_item_capacity(it, container, rules_map, w_lim, p_fee) for it in raw_items]
+    eff_stack_h_mm = round(_container_eff_stack_h(container, 2400.0), 0)
+
+    all_warnings: list[str] = []
+    unfit_items: list[dict] = []
 
     # 按货量占比拆分并 First-Fit Decreasing 装入集装箱
     slices = []
     for ev in evaluated:
+        for w_msg in ev.get("warnings") or []:
+            all_warnings.append(f"{ev['name']}：{w_msg}")
+        if ev.get("cannot_fit"):
+            unfit_items.append(ev)
+            continue
         cap_sqm = max(ev["container_cap_sqm"], 1.0)
         rem_sqm = ev["qty_sqm"]
         rem_wt = ev["total_weight_kg"]
@@ -253,13 +329,18 @@ def calculate_packing(c, payload: dict) -> dict:
                 "vol_share": take_vol,
                 "pallet_fee_cny": take_fee,
                 "pcs_per_bundle": ev["pcs_per_bundle"],
+                "len_bays": ev["len_bays"],
+                "cols": ev["cols"],
+                "eff_stack_h_mm": ev["eff_stack_h_mm"],
+                "vol_cap_sqm": ev["vol_cap_sqm"],
+                "wave_h_mm": 42.0 if ev["kind"] == "sandwich_roof" else 0.0,
             })
             rem_sqm -= take_sqm
             rem_wt -= take_wt
             part += 1
 
     slices.sort(key=lambda s: s["share"], reverse=True)
-    eff_w_lim = float(w_lim or 20000)
+    eff_w_lim = float(w_lim) if (w_lim and w_lim > 0) else float(container.get("max_weight_kg") or 26500.0)
     eff_p_fee = float(p_fee if p_fee is not None else container.get("default_pallet_fee_cny") or 4000)
     bins = []
     for sl in slices:
@@ -293,6 +374,7 @@ def calculate_packing(c, payload: dict) -> dict:
         b["vol_util_pct"] = round(min(100.0, b["used_vol_share"] * 100.0), 1)
         b["fill_pct"] = round(min(100.0, max(b["weight_util_pct"], b["vol_util_pct"])), 1)
         b["pallet_fee_cny"] = round(b["pallet_fee_cny"], 2)
+        b["eff_stack_h_mm"] = eff_stack_h_mm
         _build_3d_layout(b, container)
 
     total_sqm = round(sum(e["qty_sqm"] for e in evaluated), 2)
@@ -315,95 +397,132 @@ def calculate_packing(c, payload: dict) -> dict:
         "total_pallet_fee_cny": total_fee,
         "items": evaluated,
         "containers": bins,
+        "warnings": all_warnings,
+        "unfit_items": unfit_items,
+        "eff_stack_h_mm": eff_stack_h_mm,
     }
 
 
 def _build_3d_layout(bin_obj: dict, container: dict) -> None:
-    """基于重底优先 + 双排极值点 (Extreme Point) 算法生成物理可装包件 3D 坐标与重心校验。"""
+    """基于重底优先 + 多段多排物理防穿模堆垛算法生成 3D 包件坐标与重心校验。"""
     L = float(container.get("inner_len_mm") or 12032.0)
     W = float(container.get("inner_w_mm") or 2352.0)
     H = float(container.get("inner_h_mm") or 2698.0)
-    max_stack_h = min(H - 60.0, 2400.0)
-    skid_h = 100.0
-    col_w = round((W - 140.0) / 2.0, 1)
+    eff_stack_h = _container_eff_stack_h(container, 2400.0)
     palette = ["#2563eb", "#059669", "#d97706", "#7c3aed", "#0891b2", "#dc2626"]
 
     ordered = sorted(bin_obj.get("items") or [], key=lambda x: -float(x.get("weight_kg") or 0.0))
-    # 每个排位分前/后两段极值点高度状态: col_bays[col] = [(x_start, x_end, cur_y)]
-    col_y = [0.0, 0.0]
-    col_layers = [0, 0]
-    col_bay_x = [[60.0, 60.0], [60.0, 60.0]]  # [short_front_x, short_rear_x]
+    placed_boxes: list[tuple[float, float, float, float, float]] = []
     placements: list[dict] = []
 
-    def _place_piece(it: dict, sku_idx: int, col: int, qty_s: float, wt_s: float, frac_h: float, is_sandwich: bool):
-        len_mm = min(max(float(it.get("length_m") or 10.0) * 1000.0, 1200.0), L - 120.0)
-        wid_mm = min(max(float(it.get("width_mm") or 1000.0), 480.0), col_w)
-        z_base = 55.0 + col * (col_w + 30.0) + max(0.0, (col_w - wid_mm) * 0.5)
-        raw_dy = max(180.0, round(frac_h * (max_stack_h - skid_h), 1))
-
-        # 短板 (< (L - 180)/2) 支持同层前后分段装入；长板沿全箱高堆叠
-        x_pos = 60.0
-        if len_mm <= (L - 180.0) * 0.5 and col_bay_x[col][0] + len_mm + 40.0 <= L * 0.5:
-            x_pos = col_bay_x[col][0]
-            col_bay_x[col][0] += len_mm + 40.0
-        elif col_y[col] + raw_dy + 20.0 > max_stack_h:
-            # 另一排若有富裕高度则均衡移位过去
-            other = 1 - col
-            if col_y[other] < col_y[col]:
-                col = other
-                z_base = 55.0 + col * (col_w + 30.0) + max(0.0, (col_w - wid_mm) * 0.5)
-
-        y_base = col_y[col]
-        is_ground = y_base < 1.0
-        eff_dy = min(raw_dy, max(160.0, max_stack_h - y_base - (skid_h if is_ground else 0.0)))
-        if eff_dy < 120.0:
-            y_base = max(0.0, max_stack_h - 140.0)
-            eff_dy = 130.0
-
-        bundle_h = eff_dy + (skid_h if is_ground else 0.0)
-        col_layers[col] += 1
-        col_y[col] = min(max_stack_h, y_base + bundle_h + 16.0)
-
-        t_mm = max(0.4, float(it.get("thickness_mm") or 50.0))
-        pcs_est = int(round(float(it.get("pcs_per_bundle") or 0) * (qty_s / max(float(it.get("qty_sqm") or 1.0), 1.0))))
-        if pcs_est <= 0:
-            area_1 = max(0.5, (wid_mm / 1000.0) * (len_mm / 1000.0))
-            pcs_est = max(1, int(round(qty_s / area_1)))
-
-        placements.append({
-            "step": len(placements) + 1,
-            "name": it.get("name") or "",
-            "profile_code": it.get("profile_code") or "",
-            "kind": it.get("kind") or "sandwich_wall",
-            "is_sandwich": is_sandwich,
-            "col": col,
-            "layer": col_layers[col],
-            "has_pallet": is_ground,
-            "x_mm": round(x_pos, 1),
-            "y_mm": round(y_base, 1),
-            "z_mm": round(z_base, 1),
-            "dx_mm": round(len_mm, 1),
-            "dy_mm": round(bundle_h, 1),
-            "dz_mm": round(wid_mm, 1),
-            "qty_sqm": round(qty_s, 1),
-            "weight_kg": round(wt_s, 1),
-            "thickness_mm": t_mm,
-            "pcs": pcs_est,
-            "color_hex": palette[sku_idx % len(palette)],
-        })
-
     for s_idx, it in enumerate(ordered):
-        share = max(0.06, min(1.0, float(it.get("vol_share") or it.get("share") or 0.25)))
+        kind = str(it.get("kind") or "sandwich_wall")
+        is_sw = kind.startswith("sandwich")
+        t_mm = max(0.4, float(it.get("thickness_mm") or 50.0))
+        wave_h = float(it.get("wave_h_mm") if it.get("wave_h_mm") is not None else (42.0 if kind == "sandwich_roof" else 0.0))
         qty_s = float(it.get("qty_sqm") or 0.0)
         wt_s = float(it.get("weight_kg") or 0.0)
-        is_sw = str(it.get("kind") or "").startswith("sandwich")
-        # 若该批次占半柜以上且总排数均空，自然拆成左/右双排均衡配重（对齐真实双排托盘）
-        if share >= 0.42 or (qty_s >= 300 and abs(col_y[0] - col_y[1]) < 150.0):
-            _place_piece(it, s_idx, 0, qty_s * 0.5, wt_s * 0.5, share, is_sw)
-            _place_piece(it, s_idx, 1, qty_s * 0.5, wt_s * 0.5, share, is_sw)
+        share_v = max(0.06, min(1.0, float(it.get("vol_share") or it.get("share") or 0.25)))
+        raw_len_m = float(it.get("length_m") or 10.0)
+        raw_wid_mm = float(it.get("width_mm") or 1000.0)
+
+        len_bays = max(1, int(it.get("len_bays") or 1))
+        cols = max(1, int(it.get("cols") or 2))
+        pcs_cap = int(it.get("pcs_per_bundle") or 0)
+        area_1 = max(0.1, (raw_wid_mm / 1000.0) * raw_len_m)
+        total_pcs = max(1, int(round(qty_s / area_1)))
+
+        if is_sw and pcs_cap > 0:
+            min_bundles = max(1, int(math.ceil(total_pcs / pcs_cap)))
+            if min_bundles > cols or (len_bays >= 2 and share_v >= 0.45):
+                bays_used = min(len_bays, max(2, int(math.ceil(min_bundles / cols))))
+                cols_used = cols
+            elif min_bundles >= 2 or total_pcs >= 4:
+                bays_used = 1
+                cols_used = min(cols, max(2, min_bundles))
+            else:
+                bays_used = 1
+                cols_used = 1
         else:
-            pick_col = 0 if col_y[0] <= col_y[1] else 1
-            _place_piece(it, s_idx, pick_col, qty_s, wt_s, share * 2.0, is_sw)
+            if len_bays >= 2 and float(it.get("vol_share") or it.get("share") or 0.0) >= 0.42:
+                bays_used = len_bays
+                cols_used = min(cols, 2)
+            else:
+                bays_used = 1
+                cols_used = min(cols, 2 if float(it.get("share") or 0.0) >= 0.3 else 1)
+
+        bay_gap = 60.0 if bays_used > 1 else 0.0
+        len_mm = min(max(raw_len_m * 1000.0, 600.0), (L - 80.0 - (bays_used - 1) * bay_gap) / bays_used)
+        occupied_len = bays_used * len_mm + (bays_used - 1) * bay_gap
+        if occupied_len >= L * 0.65:
+            x_start = 60.0
+        else:
+            x_start = max(60.0, (L - occupied_len) * 0.5)
+
+        col_gap = 20.0 if cols_used > 1 else 0.0
+        max_wid = (W - 60.0 - (cols_used - 1) * col_gap) / cols_used
+        wid_mm = min(max(raw_wid_mm, 300.0), max_wid)
+        grid_w = cols_used * wid_mm + (cols_used - 1) * col_gap
+        z_start = max(20.0, (W - grid_w) * 0.5)
+
+        n_slots = bays_used * cols_used
+        qty_slot = qty_s / n_slots
+        wt_slot = wt_s / n_slots
+        pcs_slot = max(1, int(round(total_pcs / n_slots)))
+
+        for bay in range(bays_used):
+            x_pos = x_start + bay * (len_mm + bay_gap)
+            for col in range(cols_used):
+                z_pos = z_start + col * (wid_mm + col_gap)
+                x0, x1 = x_pos, x_pos + len_mm
+                z0, z1 = z_pos, z_pos + wid_mm
+                max_y_top = 0.0
+                overlap_cnt = 0
+                for bx0, bx1, bz0, bz1, by_top in placed_boxes:
+                    if x0 < bx1 - 1.0 and x1 > bx0 + 1.0 and z0 < bz1 - 1.0 and z1 > bz0 + 1.0:
+                        overlap_cnt += 1
+                        if by_top > max_y_top:
+                            max_y_top = by_top
+                y_base = (max_y_top + 16.0) if overlap_cnt > 0 else 0.0
+                is_ground = y_base < 1.0
+                skid_h = (100.0 if is_sw else 60.0) if is_ground else 0.0
+
+                if kind == "sandwich_roof":
+                    pairs = max(1, int(math.ceil(pcs_slot / 2.0)))
+                    cargo_h = min(eff_stack_h, max(160.0, pcs_slot * t_mm + max(0.0, pairs - 1.0) * wave_h))
+                elif is_sw:
+                    cargo_h = min(eff_stack_h, max(160.0, pcs_slot * t_mm))
+                else:
+                    cargo_h = max(180.0, min(eff_stack_h * 0.65, (share_v / max(1.0, n_slots / 2.0)) * eff_stack_h * 0.7))
+
+                max_avail = max(120.0, H - 30.0 - y_base - skid_h)
+                bundle_h = min(cargo_h, max_avail) + skid_h
+                if y_base + bundle_h > H - 20.0:
+                    y_base = max(0.0, H - 20.0 - bundle_h)
+
+                placed_boxes.append((x0, x1, z0, z1, y_base + bundle_h))
+                placements.append({
+                    "step": len(placements) + 1,
+                    "name": it.get("name") or "",
+                    "profile_code": it.get("profile_code") or "",
+                    "kind": kind,
+                    "is_sandwich": is_sw,
+                    "bay": bay + 1,
+                    "col": col,
+                    "layer": overlap_cnt + 1,
+                    "has_pallet": is_ground,
+                    "x_mm": round(x_pos, 1),
+                    "y_mm": round(y_base, 1),
+                    "z_mm": round(z_pos, 1),
+                    "dx_mm": round(len_mm, 1),
+                    "dy_mm": round(bundle_h, 1),
+                    "dz_mm": round(wid_mm, 1),
+                    "qty_sqm": round(qty_slot, 1),
+                    "weight_kg": round(wt_slot, 1),
+                    "thickness_mm": t_mm,
+                    "pcs": pcs_slot,
+                    "color_hex": palette[s_idx % len(palette)],
+                })
 
     tot_w = sum(p["weight_kg"] for p in placements)
     if tot_w > 0:

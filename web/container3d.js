@@ -316,8 +316,9 @@
     markPlane.position.set(-L * 0.2, H - 0.52, W * 0.5 + 0.02);
     cGrp.add(markPlane);
 
-    // 2400mm 钢托盘限高虚线框
-    const limitH = Math.min(H - 0.04, 2.4);
+    // 钢托盘限高虚线框（按实际柜型可用高度动态绘制）
+    const effH = +((bin && bin.eff_stack_h_mm) || (spec && spec.eff_stack_h_mm) || 0);
+    const limitH = effH > 0 ? Math.min(H - 0.04, (effH + 100) / 1000) : Math.min(H - 0.04, 2.4);
     const limLine = new THREE.LineSegments(
       new THREE.EdgesGeometry(new THREE.BoxGeometry(L - 0.04, 0.01, W - 0.04)),
       new THREE.LineBasicMaterial({ color: 0xd97706, transparent: true, opacity: 0.65 })
@@ -581,7 +582,7 @@
         c2.fillText('DUOWEI · 柜 #' + ((bin && bin.index) || 1) + ' (' + cCode + ') 3D 装箱模拟图', 42, oh - 56);
         c2.fillStyle = '#475569';
         c2.font = '500 18px Inter, "Noto Sans SC", "Microsoft YaHei", sans-serif';
-        c2.fillText('总载重 ' + ((bin && (bin.used_weight_kg / 1000).toFixed(2)) || '0') + 'T · 面积 ' + ((bin && bin.used_sqm) || 0) + '㎡ · 2400mm 钢托盘双排规范', 42, oh - 26);
+        c2.fillText('总载重 ' + ((bin && (bin.used_weight_kg / 1000).toFixed(2)) || '0') + 'T · 面积 ' + ((bin && bin.used_sqm) || 0) + '㎡ · ' + (effH || 2400) + 'mm 钢托盘规范', 42, oh - 26);
         out.toBlob((blob) => resolve(blob), 'image/png');
       }),
       dispose: () => {
