@@ -417,7 +417,11 @@ def run_headless(reason=""):
           file=sys.stderr)
 
     def _open_later():
-        time.sleep(3.0)                      # 等服务先起来，再开窗口
+        end = time.time() + 20.0
+        while time.time() < end:
+            if _api("/api/health", 0.3):
+                break
+            time.sleep(0.1)
         try:
             open_ui()
         except Exception as e:
@@ -655,7 +659,7 @@ def _plain_panel(root, tk, ttk, act):
     return status, stats
 
 def _build_splash_html(port: int, version: str) -> str:
-    """商业级原生桌面启动闪屏（内嵌透明图标，自动检测本机 /api/health 就绪后无缝进入登录/主页）。"""
+    """商业级原生桌面启动闪屏（零跨域 JS fetch，由 Python 后台探测 /api/health 就绪后直接 load_url）。"""
     import base64
     logo_uri = ""
     for p in (RES / "web" / "logo.png", BASE / "web" / "logo.png"):
@@ -667,8 +671,7 @@ def _build_splash_html(port: int, version: str) -> str:
         except Exception:
             pass
     logo_tag = f'<img class="sp-logo" src="{logo_uri}" alt="TradeDesk Pro">' if logo_uri else ""
-    target = f"http://127.0.0.1:{port}/"
-    health = f"http://127.0.0.1:{port}/api/health"
+    _ = port
     return f"""<!DOCTYPE html>
 <html lang="zh-CN">
 <head>
@@ -699,39 +702,8 @@ def _build_splash_html(port: int, version: str) -> str:
     <h1>外贸工作台 Pro</h1>
     <div class="sp-sub">v{version} · 本地私有商业工作台</div>
     <div class="sp-bar"><i></i></div>
-    <div class="sp-tip" id="spTip">正在初始化安全环境与业务数据…</div>
+    <div class="sp-tip" id="spTip">正在启动工作台…</div>
   </div>
-<script>
-(function(){{
-  var tries = 0;
-  var tip = document.getElementById('spTip');
-  var health = {json.dumps(health)};
-  var target = {json.dumps(target)};
-  function probe(){{
-    tries++;
-    fetch(health, {{ cache: 'no-store' }})
-      .then(function(r){{ return r.ok ? r.json() : null; }})
-      .then(function(d){{
-        if (d && d.ok) {{
-          if (tip) tip.textContent = '已就绪，正在进入工作台…';
-          setTimeout(function(){{ window.location.replace(target); }}, 80);
-          return;
-        }}
-        retry();
-      }})
-      .catch(retry);
-  }}
-  function retry(){{
-    if (tries > 200) {{
-      if (tip) tip.textContent = '启动时间较长，请查看 data/logs/launcher.log';
-      return;
-    }}
-    if (tries > 20 && tip) tip.textContent = '正在加载本地数据库与行业资源…';
-    setTimeout(probe, 160);
-  }}
-  probe();
-}})();
-</script>
 </body>
 </html>"""
 
@@ -841,6 +813,23 @@ def run_desktop_app():
     if why:
         print("托盘不可用：%s" % why, file=sys.stderr)
 
+    def _wait_and_navigate():
+        import time
+        end = time.time() + 30.0
+        while time.time() < end and not state["quitting"]:
+            d = _api("/api/health", 0.35)
+            if d and d.get("ok"):
+                try:
+                    win.load_url(URL)
+                except Exception:
+                    pass
+                return
+            time.sleep(0.05)
+        try:
+            win.evaluate_js("var el=document.getElementById('spTip');if(el)el.textContent='启动超时，请查看 data/logs/launcher.log';")
+        except Exception:
+            pass
+
     gui_backend = "edgechromium" if sys.platform == "win32" else None
     ico_arg = None
     for cand in (RES / "logo.ico", BASE / "logo.ico"):
@@ -849,6 +838,7 @@ def run_desktop_app():
             break
     try:
         start_kw = {
+            "func": _wait_and_navigate,
             "gui": gui_backend,
             "private_mode": False,
             "storage_path": str(wv_storage),
@@ -857,7 +847,7 @@ def run_desktop_app():
             start_kw["icon"] = ico_arg
         webview.start(**start_kw)
     except TypeError:
-        webview.start(gui=gui_backend, private_mode=False, storage_path=str(wv_storage))
+        webview.start(func=_wait_and_navigate, gui=gui_backend, private_mode=False, storage_path=str(wv_storage))
     except Exception as e:
         print("原生窗口启动失败（%s），回退到后台服务 + 独立窗口模式" % e, file=sys.stderr)
         try:

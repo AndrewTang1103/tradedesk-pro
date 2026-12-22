@@ -2,6 +2,14 @@
 
 本项目遵循 [语义化版本 SemVer 2.0.0](https://semver.org/lang/zh-CN/)：`MAJOR.MINOR.PATCH`。
 
+## [7.2.1] - 2026-12-22
+
+### 修复与性能优化
+- **彻底修复启动闪屏卡顿/超时**：原启动闪屏内嵌在 `about:blank`/`null` 源，导致 JS `fetch('http://127.0.0.1:8765/api/health')` 触发跨域 CORS 拦截。现改为静态品牌闪屏 + Python `webview.start(func=...)` 零跨域轮询 `/api/health` 并直接调用 `win.load_url(URL)`；同时为本机 `/api/health` 补齐 `Access-Control-Allow-Origin: *`。
+- **Windows 切换免解压高速 `--onedir` 架构**：移除 `--onefile` 与 UPX 压缩，每次双击不再往 `%TEMP%` 反复解压 92MB 资源与 DLL，实现秒开体验。
+- **异步后置启动整理任务**：将 `entity.backfill_activities`、`entity.infer_stages`、`v3_entity_baseline` 与 `receivable.make_dunning_todos` 移至端口绑定后的后台守护线程，不再阻塞首次访问。
+- **`Handler._send()` 兼容 `ConnectionAbortedError`**：避免本地健康探测断开时向日志打印噪音堆栈。
+
 ## [7.2.0] - 2026-12-22
 
 ### 新增

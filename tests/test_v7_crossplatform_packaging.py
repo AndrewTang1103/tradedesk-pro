@@ -118,6 +118,7 @@ def test_release_archives() -> None:
         check(zf.testzip() is None, "Windows zip 校验无损坏")
         names = zf.namelist()
         check(any(n.endswith("/外贸工作台.exe") for n in names), "Windows zip 含 外贸工作台.exe")
+        check(any("/_internal/" in n for n in names), "Windows zip 含高速免解压运行库 _internal/")
         check(any(n.endswith("/一键安装到本机.bat") for n in names), "Windows zip 含 一键安装到本机.bat")
         check(not any("25DWBXT-1.pdf" in n for n in names), "Windows zip 已排除旧版 25DWBXT-1.pdf")
         cfg_entries = [n for n in names if n.endswith("/config.json")]
@@ -175,22 +176,29 @@ def test_release_archives() -> None:
 
 
 def test_frozen_exe_smoke() -> None:
-    print("3. 独立单文件 外贸工作台.exe 孤立目录 HTTP 端到端冒烟验证")
-    exe = ROOT / "外贸工作台.exe"
-    if not exe.exists():
-        check(False, f"未找到 {exe}")
+    print("3. 独立高速版 外贸工作台.exe (--onedir) 孤立目录冷启动测速与 HTTP 冒烟验证")
+    version = str(json.loads((ROOT / "VERSION.json").read_text(encoding="utf-8"))["version"])
+    rel_app = ROOT / "dist" / "releases" / f"外贸工作台-Pro-v{version}-Windows-x64"
+    if not (rel_app / "外贸工作台.exe").exists():
+        check(False, f"未找到 {rel_app / '外贸工作台.exe'}")
         return
 
     with tempfile.TemporaryDirectory(ignore_cleanup_errors=True) as work_tmp, \
             tempfile.TemporaryDirectory(ignore_cleanup_errors=True) as data_tmp:
-        iso_exe = Path(work_tmp) / "外贸工作台.exe"
-        shutil.copy2(exe, iso_exe)
+        iso_dir = Path(work_tmp) / "app"
+        shutil.copytree(
+            rel_app,
+            iso_dir,
+            ignore=shutil.ignore_patterns("data", "logs", "*.log"),
+        )
+        iso_exe = iso_dir / "外贸工作台.exe"
         env = dict(os.environ)
         env["CRM_DATA_DIR"] = data_tmp
         port = 18799
+        t_start = time.perf_counter()
         proc = subprocess.Popen(
             [str(iso_exe), "--no-ui", "--port", str(port)],
-            cwd=work_tmp,
+            cwd=str(iso_dir),
             env=env,
             stdout=subprocess.PIPE,
             stderr=subprocess.PIPE,
@@ -199,19 +207,26 @@ def test_frozen_exe_smoke() -> None:
         base_url = f"http://127.0.0.1:{port}"
         try:
             ready = None
-            deadline = time.time() + 40.0
+            health_ms = None
+            cors_hdr = ""
+            deadline = time.time() + 20.0
             while time.time() < deadline:
                 if proc.poll() is not None:
                     break
                 try:
-                    with opener.open(f"{base_url}/api/settings", timeout=1.5) as r:
-                        d = json.loads(r.read().decode("utf-8"))
-                        if d.get("_version"):
-                            ready = d
+                    with opener.open(f"{base_url}/api/health", timeout=1.0) as hr:
+                        if hr.status == 200:
+                            health_ms = (time.perf_counter() - t_start) * 1000.0
+                            cors_hdr = hr.headers.get("Access-Control-Allow-Origin", "")
                             break
                 except Exception:
-                    time.sleep(0.5)
-            expected_ver = str(json.loads((ROOT / "VERSION.json").read_text(encoding="utf-8"))["version"])
+                    time.sleep(0.05)
+            check(health_ms is not None and health_ms < 4000.0,
+                  f"免解压冷启动 /api/health 就绪耗时 {health_ms:.0f} ms (< 4000 ms)" if health_ms is not None else "冷启动 /api/health 超时")
+            check(cors_hdr == "*", f"GET /api/health 包含 CORS 允许头 ({cors_hdr})")
+            with opener.open(f"{base_url}/api/settings", timeout=2.0) as r:
+                ready = json.loads(r.read().decode("utf-8"))
+            expected_ver = version
             check(ready is not None and ready.get("_version") == expected_ver, f"独立 EXE 成功启动并响应 /api/settings (v{expected_ver})")
             with opener.open(f"{base_url}/api/health", timeout=3) as hr:
                 hd = json.loads(hr.read().decode("utf-8"))
@@ -357,6 +372,9 @@ def test_frozen_exe_smoke() -> None:
 def test_icon_standards() -> None:
     print("4. 标准桌面图标透明外角、多分辨率与 pywebview 原生壳校验")
     import webview
+    import launcher
+    splash = launcher._build_splash_html(8765, "7.2.1")
+    check("fetch(" not in splash, "启动闪屏已移除跨域 JS fetch，改由 Python 直接 load_url")
     check(webview is not None, "pywebview 原生桌面窗口依赖已就绪")
     from PIL import Image
     for rel in ("logo.ico", "web/logo.png", "assets/app_icon_1024.png"):

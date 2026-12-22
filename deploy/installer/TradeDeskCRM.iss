@@ -1,6 +1,6 @@
 ; 外贸工作台 Pro (TradeDesk CRM) · Windows 标准商业安装包编译脚本 (Inno Setup 6)
 #define MyAppName "外贸工作台 Pro"
-#define MyAppVersion "7.2.0"
+#define MyAppVersion "7.2.1"
 #define MyAppPublisher "TradeDesk Commercial Edition"
 #define MyAppExeName "外贸工作台.exe"
 
@@ -13,7 +13,7 @@ DefaultDirName={localappdata}\TradeDeskCRM
 DefaultGroupName={#MyAppName}
 DisableProgramGroupPage=yes
 OutputDir=..\..\dist\releases
-OutputBaseFilename=外贸工作台-Pro-v7.2.0-Windows-x64-Setup
+OutputBaseFilename=外贸工作台-Pro-v7.2.1-Windows-x64-Setup
 SetupIconFile=..\..\logo.ico
 Compression=lzma2/ultra64
 SolidCompression=yes
@@ -28,7 +28,8 @@ Name: "desktopicon"; Description: "在桌面创建「外贸工作台 Pro」快�
 Name: "autostart"; Description: "Windows 开机自动启动工作台（适合团队服务器/主机）"; GroupDescription: "桌面与启动项:"; Flags: unchecked
 
 [Files]
-Source: "..\..\外贸工作台.exe"; DestDir: "{app}"; Flags: ignoreversion
+Source: "..\..\dist\外贸工作台Pro\外贸工作台.exe"; DestDir: "{app}"; Flags: ignoreversion
+Source: "..\..\dist\外贸工作台Pro\_internal\*"; DestDir: "{app}\_internal"; Flags: ignoreversion recursesubdirs createallsubdirs
 Source: "..\..\config.json"; DestDir: "{app}"; Flags: onlyifdoesntexist
 Source: "..\..\logo.ico"; DestDir: "{app}"; Flags: ignoreversion
 Source: "..\..\web\*"; DestDir: "{app}\web"; Flags: ignoreversion recursesubdirs createallsubdirs

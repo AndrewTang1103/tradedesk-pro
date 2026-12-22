@@ -331,7 +331,7 @@ class Handler(BaseHTTPRequestHandler):
         self.end_headers()
         try:
             self.wfile.write(body)
-        except (BrokenPipeError, ConnectionResetError):
+        except (BrokenPipeError, ConnectionResetError, ConnectionAbortedError):
             pass
 
     def _json(self, obj, code=200):
@@ -479,12 +479,18 @@ class Handler(BaseHTTPRequestHandler):
             if p == "/api/health":
                 if not is_local(self):
                     return self._json({"ok": False, "message": "仅限本机健康检查"}, 403)
-                return self._json({
+                body = json.dumps({
                     "ok": True,
                     "version": APP_VERSION,
                     "base": str(BASE),
                     "port": PORT,
-                })
+                }, ensure_ascii=False).encode("utf-8")
+                return self._send(
+                    200,
+                    body,
+                    "application/json; charset=utf-8",
+                    extra={"Access-Control-Allow-Origin": "*"},
+                )
             if p == "/api/brand/public":
                 return self._json(commercial.public_brand())
             if p == "/api/brand/logo":
@@ -1316,7 +1322,7 @@ class Handler(BaseHTTPRequestHandler):
                     if not chunk:
                         break
                     self.wfile.write(chunk)
-        except (BrokenPipeError, ConnectionResetError):
+        except (BrokenPipeError, ConnectionResetError, ConnectionAbortedError):
             pass
 
     def import_file(self, iid: int):
@@ -2656,27 +2662,32 @@ def main(open_browser: bool = True):
         notifier.ensure(_c)
     framework.register_builtins()
     log("INFO", "=== InquiryCRM / 外贸工作台 v%s 启动 ===" % APP_VERSION)
-    # 一次性基线：历史活动回填、阶段推断、实体分类（之后不覆盖人工判定）
-    with DB_LOCK, connect() as c:
-        added = entity.backfill_activities(c)
-        stages = entity.infer_stages(c)
-        baseline = get_state("v3_entity_baseline")
-        if not baseline:
-            r = entity.classify_all(c, overwrite=True)
-            for cid in [x[0] for x in c.execute(
-                    "SELECT id FROM customers WHERE merged_into IS NULL OR merged_into=0")]:
-                entity.rebuild_aliases(c, cid)
-            c.execute("INSERT INTO settings(k,v) VALUES('v3_entity_baseline','1') "
-                      "ON CONFLICT(k) DO UPDATE SET v='1'")
-            log("INFO", "v3 实体基线：%s；时间线回填 %d 条；阶段推断 %d 个" %
-                (r["message"], added, stages))
-    try:
-        with DB_LOCK, connect() as c:
-            n = receivable.make_dunning_todos(c)["created"]
-        if n:
-            log("INFO", "逾期应收：新建 %d 条催款待办" % n)
-    except Exception as e:
-        log("WARN", "催款待办生成失败：%s" % e)
+
+    def _post_start_housekeeping():
+        try:
+            with DB_LOCK, connect() as _hc:
+                added = entity.backfill_activities(_hc)
+                stages = entity.infer_stages(_hc)
+                baseline = get_state("v3_entity_baseline")
+                if not baseline:
+                    r = entity.classify_all(_hc, overwrite=True)
+                    for cid in [x[0] for x in _hc.execute(
+                            "SELECT id FROM customers WHERE merged_into IS NULL OR merged_into=0")]:
+                        entity.rebuild_aliases(_hc, cid)
+                    _hc.execute("INSERT INTO settings(k,v) VALUES('v3_entity_baseline','1') "
+                                "ON CONFLICT(k) DO UPDATE SET v='1'")
+                    log("INFO", "v3 实体基线：%s；时间线回填 %d 条；阶段推断 %d 个" %
+                        (r["message"], added, stages))
+        except Exception as _he:
+            log("WARN", "后台基线整理警告：%s" % _he)
+        try:
+            with DB_LOCK, connect() as _dc:
+                n = receivable.make_dunning_todos(_dc)["created"]
+            if n:
+                log("INFO", "逾期应收：新建 %d 条催款待办" % n)
+        except Exception as _de:
+            log("WARN", "催款待办生成失败：%s" % _de)
+
     cfg = load_config()
     net = cfg.setdefault("network", {})
     PORT = int(port_args[0]) if port_args else int(net.get("port", 8765))
@@ -2698,6 +2709,7 @@ def main(open_browser: bool = True):
     threading.Thread(target=notifier.scheduler, args=(stop, locked_db), daemon=True).start()
     url = "http://127.0.0.1:%d/" % PORT
     server = _QuietHTTPServer((BIND, PORT), Handler)
+    threading.Thread(target=_post_start_housekeeping, daemon=True).start()
     server.daemon_threads = True
     print("外贸工作台 v%s 已启动（基于 InquiryCRM v4.9）" % APP_VERSION)
     print("  本机访问：%s" % url)

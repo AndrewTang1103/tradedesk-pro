@@ -119,16 +119,23 @@ def _zip_macos_dir(src_dir: Path, zip_path: Path) -> None:
 
 
 def _build_windows_exe() -> Path:
-    print("==> [1/4] 使用 PyInstaller (InquiryCRM.spec) 编译 Windows x64 单文件程序...")
+    print("==> [1/5] 使用 PyInstaller (InquiryCRM.spec) 编译 Windows x64 免解压高速版 (--onedir)...")
     cmd = [sys.executable, "-m", "PyInstaller", "--noconfirm", "--clean", "InquiryCRM.spec"]
     subprocess.run(cmd, cwd=str(ROOT), check=True)
-    built = ROOT / "dist" / "InquiryCRM.exe"
-    if not built.exists():
-        raise FileNotFoundError(f"PyInstaller 未生成 {built}")
-    root_exe = ROOT / "外贸工作台.exe"
-    shutil.copy2(built, root_exe)
-    print(f"    已更新：{root_exe} ({root_exe.stat().st_size / 1024 / 1024:.2f} MB)")
-    return root_exe
+    app_dir = ROOT / "dist" / "外贸工作台Pro"
+    exe_file = app_dir / "外贸工作台.exe"
+    if not exe_file.exists() or not (app_dir / "_internal").is_dir():
+        raise FileNotFoundError(f"PyInstaller 未生成完整目录版：{app_dir}")
+    # 移除旧版 --onefile 遗留大文件避免误双击慢启动版本
+    stale_root_exe = ROOT / "外贸工作台.exe"
+    if stale_root_exe.exists():
+        try:
+            stale_root_exe.unlink()
+        except Exception:
+            pass
+    total_mb = sum(p.stat().st_size for p in app_dir.rglob("*") if p.is_file()) / 1024 / 1024
+    print(f"    已生成高速目录版：{app_dir} ({total_mb:.2f} MB)")
+    return app_dir
 
 
 def _stop_running_release_exe(rel_dir: Path) -> None:
@@ -200,15 +207,19 @@ def _commercial_default_config() -> dict:
     }
 
 
-def _assemble_windows_release(exe_path: Path) -> Path:
-    print(f"==> [2/4] 组装 Windows x64 商业发行包 ({WIN_NAME})...")
+def _assemble_windows_release(app_src: Path) -> Path:
+    print(f"==> [2/5] 组装 Windows x64 商业发行包 ({WIN_NAME})...")
     out_dir = RELEASES_DIR / WIN_NAME
     _stop_running_release_exe(out_dir)
     if out_dir.exists():
         shutil.rmtree(out_dir)
     out_dir.mkdir(parents=True, exist_ok=True)
 
-    shutil.copy2(exe_path, out_dir / "外贸工作台.exe")
+    if app_src.is_dir():
+        shutil.copy2(app_src / "外贸工作台.exe", out_dir / "外贸工作台.exe")
+        _copy_filtered_tree(app_src / "_internal", out_dir / "_internal")
+    else:
+        shutil.copy2(app_src, out_dir / "外贸工作台.exe")
     if (ROOT / "logo.ico").exists():
         shutil.copy2(ROOT / "logo.ico", out_dir / "logo.ico")
     if VERSION_FILE.exists():
@@ -239,12 +250,20 @@ echo.
 if not exist "%INST%" mkdir "%INST%"
 if not exist "%INST%\data" mkdir "%INST%\data"
 
-echo   [1/3] 正在复制主程序与图标...
+echo   [1/3] 正在复制主程序与高速运行库（免解压秒开）...
 copy /y "外贸工作台.exe" "%INST%\外贸工作台.exe" >nul
 if errorlevel 1 (
   echo   [错误] 无法写入 %INST%\外贸工作台.exe，请先关闭正在运行的外贸工作台再重试。
   pause
   exit /b 1
+)
+if exist "_internal" (
+  robocopy "_internal" "%INST%\_internal" /MIR /NFL /NDL /NJH /NJS /NC /NS /NP >nul
+  if errorlevel 8 (
+    echo   [错误] 复制运行库 _internal 失败，请关闭正在运行的程序后重试。
+    pause
+    exit /b 1
+  )
 )
 if exist "logo.ico" copy /y "logo.ico" "%INST%\logo.ico" >nul
 if exist "VERSION.json" copy /y "VERSION.json" "%INST%\VERSION.json" >nul
@@ -260,6 +279,7 @@ powershell -NoProfile -Command "$ws=New-Object -ComObject WScript.Shell; $desk=[
   echo del /f /q "%%USERPROFILE%%\Desktop\外贸工作台 Pro.lnk" 2^>nul
   echo del /f /q "%%APPDATA%%\Microsoft\Windows\Start Menu\Programs\外贸工作台 Pro.lnk" 2^>nul
   echo del /f /q "%%~dp0外贸工作台.exe" 2^>nul
+  echo if exist "%%~dp0_internal" rmdir /s /q "%%~dp0_internal" 2^>nul
   echo echo 卸载完成。如需彻底删除数据，请手动删除 "%%~dp0data" 文件夹。
   echo pause
 ) > "%INST%\卸载-外贸工作台Pro.bat"
@@ -667,11 +687,11 @@ def main() -> int:
 
     RELEASES_DIR.mkdir(parents=True, exist_ok=True)
     if args.skip_pyinstaller:
-        exe_path = ROOT / "外贸工作台.exe"
+        exe_path = ROOT / "dist" / "外贸工作台Pro"
+        if not (exe_path / "外贸工作台.exe").exists():
+            exe_path = ROOT / "外贸工作台.exe"
         if not exe_path.exists():
-            exe_path = ROOT / "dist" / "InquiryCRM.exe"
-        if not exe_path.exists():
-            raise FileNotFoundError("未找到现有外贸工作台.exe，请去掉 --skip-pyinstaller 重新编译")
+            raise FileNotFoundError("未找到现有 dist/外贸工作台Pro 或外贸工作台.exe，请去掉 --skip-pyinstaller 重新编译")
     else:
         exe_path = _build_windows_exe()
 

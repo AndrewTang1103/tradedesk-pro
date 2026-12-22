@@ -160,16 +160,13 @@ else:
     exe = EXE(
         pyz,
         a.scripts,
-        a.binaries,
-        a.datas,
         [],
-        name='InquiryCRM',
+        exclude_binaries=True,
+        name='外贸工作台',
         debug=False,
         bootloader_ignore_signals=False,
         strip=False,
-        upx=True,
-        upx_exclude=[],
-        runtime_tmpdir=None,
+        upx=False,
         console=False,
         disable_windowed_traceback=False,
         argv_emulation=False,
@@ -177,4 +174,13 @@ else:
         codesign_identity=None,
         entitlements_file=None,
         icon=['logo.ico'],
+    )
+    coll = COLLECT(
+        exe,
+        a.binaries,
+        a.datas,
+        strip=False,
+        upx=False,
+        upx_exclude=[],
+        name='外贸工作台Pro',
     )
