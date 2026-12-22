@@ -29,6 +29,7 @@ datas = [
     ('assets/app_icon.svg', 'assets'),
     ('assets/renders', 'assets/renders'),
     ('logo.ico', '.'),
+    ('tradedesk_app.ico', '.'),
     ('VERSION.json', '.'),
     ('capabilities.json', '.'),
     ('reply_templates.json', '.'),
@@ -173,7 +174,7 @@ else:
         target_arch=None,
         codesign_identity=None,
         entitlements_file=None,
-        icon=['logo.ico'],
+        icon=['tradedesk_app.ico'],
     )
     coll = COLLECT(
         exe,

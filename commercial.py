@@ -495,7 +495,9 @@ def create_desktop_shortcut() -> dict:
     exe_p = core.BASE / "外贸工作台.exe"
     bat_p = core.BASE / "启动.bat"
     target = exe_p if exe_p.exists() else bat_p
-    icon_p = core.BASE / "logo.ico"
+    icon_p = core.BASE / "tradedesk_app.ico"
+    if not icon_p.exists():
+        icon_p = core.BASE / "logo.ico"
     vbs = (
         'Set ws = CreateObject("WScript.Shell")\n'
         'Set sc = ws.CreateShortcut("%s")\n'
@@ -514,6 +516,11 @@ def create_desktop_shortcut() -> dict:
         core.DATA.mkdir(parents=True, exist_ok=True)
         tmp_vbs.write_text(vbs, encoding="gbk", errors="replace")
         subprocess.run(["cscript", "//nologo", str(tmp_vbs)], check=True, timeout=10)
+        try:
+            import ctypes
+            ctypes.windll.shell32.SHChangeNotify(0x08000000, 0, None, None)
+        except Exception:
+            pass
         return {"ok": True, "path": str(lnk), "message": "已在桌面创建「%s」快捷方式" % lnk.name}
     except Exception as e:  # noqa: BLE001
         return {"ok": False, "message": "创建桌面快捷方式失败：%s" % e}

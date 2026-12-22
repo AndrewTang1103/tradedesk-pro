@@ -1,11 +1,11 @@
 {
-  "version": "7.2.1",
+  "version": "7.2.2",
   "channel": "stable",
   "build_date": "2026-12-22",
   "min_compatible_db": "7.0.0",
   "notes": [
-    "修复原生客户端启动闪屏卡住问题：取消闪屏内跨域 JS fetch，改由 Python 后台探测 /api/health 就绪后直接 load_url，启动无缝秒进登录页/主页",
-    "Windows 发行版升级为商业级免解压 --onedir 高速目录架构（告别 --onefile 每次启动向 TEMP 解压 92MB 及 UPX 解包），实测冷启动速度提升约 3~5 倍",
-    "将非关键启动基线整理与催款待办生成后置至后台线程，确保 HTTP 服务与 /api/health 瞬时就绪"
+    "启用全新独立图标路径 tradedesk_app.ico 并调用 Win32 SHChangeNotify 强制刷新图标缓存，彻底消除 Windows 11 桌面快捷方式残留旧白框图标的问题",
+    "强化原生桌面客户端质感（Edge WebView2 / WKWebView）：注册 Windows 独立任务栏 AppUserModelID、隐藏非编辑区浏览器右键菜单与查看源码快捷键、禁止菜单外壳误选与图片拖拽虚影（正文、表格与输入框仍支持正常复制粘贴）",
+    "同步更新本机已安装的 %LOCALAPPDATA%\\TradeDeskCRM 至高速免解压 --onedir 架构"
   ]
 }

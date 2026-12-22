@@ -63,3 +63,40 @@
     if (typeof toast === 'function') toast(sel.value === 'off' ? '已关闭界面动效' : sel.value === 'system' ? '界面动效跟随 Windows 设置' : '已打开界面动效');
   });
 })();
+
+/* v7.2.2 原生桌面客户端质感增强：关闭非编辑区浏览器右键菜单、开发者源码快捷键与误拖拽图片虚影 */
+(function () {
+  function isDesktop() {
+    return !!(window.__TD_DESKTOP__ || window.pywebview || /TradeDeskPro\//i.test(navigator.userAgent || ''));
+  }
+  function applyDesktopChrome() {
+    if (!isDesktop()) return;
+    if (document.documentElement.dataset.tdDesktopWired === '1') return;
+    document.documentElement.dataset.tdDesktopWired = '1';
+    document.documentElement.classList.add('td-desktop-app');
+
+    document.addEventListener('contextmenu', (e) => {
+      if (!document.documentElement.classList.contains('td-desktop-app')) return;
+      const t = e.target;
+      const editable = t && t.closest && t.closest('input,textarea,[contenteditable="true"]');
+      const hasSel = window.getSelection && String(window.getSelection() || '').trim().length > 0;
+      if (editable || hasSel) return;
+      e.preventDefault();
+    });
+
+    document.addEventListener('keydown', (e) => {
+      if (!document.documentElement.classList.contains('td-desktop-app')) return;
+      const k = (e.key || '').toLowerCase();
+      if (e.key === 'F12' || ((e.ctrlKey || e.metaKey) && k === 'u') || ((e.ctrlKey || e.metaKey) && e.shiftKey && k === 'i')) {
+        e.preventDefault();
+      }
+    }, true);
+
+    document.addEventListener('dragstart', (e) => {
+      if (e.target && e.target.tagName === 'IMG') e.preventDefault();
+    });
+  }
+  window.tdApplyDesktopChrome = applyDesktopChrome;
+  applyDesktopChrome();
+  window.addEventListener('pywebviewready', applyDesktopChrome);
+})();

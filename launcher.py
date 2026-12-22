@@ -343,7 +343,7 @@ def open_ui():
 def _tray_image():
     try:
         from PIL import Image
-        for p in (RES / "logo.ico", BASE / "logo.ico", RES / "web" / "logo.png", BASE / "web" / "logo.png"):
+        for p in (RES / "tradedesk_app.ico", BASE / "tradedesk_app.ico", RES / "logo.ico", BASE / "logo.ico", RES / "web" / "logo.png", BASE / "web" / "logo.png"):
             if p.exists():
                 return Image.open(str(p))
     except Exception:
@@ -728,6 +728,13 @@ def run_desktop_app():
         print("pywebview 不可用（%s），回退到后台服务 + 独立窗口模式" % e, file=sys.stderr)
         return run_headless("pywebview 不可用: %s" % e)
 
+    if sys.platform == "win32":
+        try:
+            import ctypes
+            ctypes.windll.shell32.SetCurrentProcessExplicitAppUserModelID("Duowei.TradeDeskPro.CRM")
+        except Exception:
+            pass
+
     threading.Thread(target=start_server, daemon=True).start()
 
     try:
@@ -794,8 +801,18 @@ def run_desktop_app():
                 return True
         return True
 
+    def _mark_desktop_mode():
+        try:
+            win.evaluate_js(
+                "window.__TD_DESKTOP__=true;document.documentElement.classList.add('td-desktop-app');"
+                "if(typeof window.tdApplyDesktopChrome==='function')window.tdApplyDesktopChrome();"
+            )
+        except Exception:
+            pass
+
     try:
         win.events.closing += _on_closing
+        win.events.loaded += _mark_desktop_mode
     except Exception:
         pass
 
@@ -832,7 +849,7 @@ def run_desktop_app():
 
     gui_backend = "edgechromium" if sys.platform == "win32" else None
     ico_arg = None
-    for cand in (RES / "logo.ico", BASE / "logo.ico"):
+    for cand in (RES / "tradedesk_app.ico", BASE / "tradedesk_app.ico", RES / "logo.ico", BASE / "logo.ico"):
         if cand.exists():
             ico_arg = str(cand)
             break
@@ -879,6 +896,13 @@ def run():
         root = tk.Tk()
     except Exception as _e:                  # 打包环境或 macOS 缺 Tk 时优雅回退到无窗服务模式
         return run_headless(str(_e))
+
+    if sys.platform == "win32":
+        try:
+            import ctypes
+            ctypes.windll.shell32.SetCurrentProcessExplicitAppUserModelID("Duowei.TradeDeskPro.CRM")
+        except Exception:
+            pass
 
     threading.Thread(target=start_server, daemon=True).start()
     status_ref = {"lbl": None}

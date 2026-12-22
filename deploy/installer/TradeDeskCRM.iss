@@ -1,6 +1,6 @@
 ; 外贸工作台 Pro (TradeDesk CRM) · Windows 标准商业安装包编译脚本 (Inno Setup 6)
 #define MyAppName "外贸工作台 Pro"
-#define MyAppVersion "7.2.1"
+#define MyAppVersion "7.2.2"
 #define MyAppPublisher "TradeDesk Commercial Edition"
 #define MyAppExeName "外贸工作台.exe"
 
@@ -13,8 +13,8 @@ DefaultDirName={localappdata}\TradeDeskCRM
 DefaultGroupName={#MyAppName}
 DisableProgramGroupPage=yes
 OutputDir=..\..\dist\releases
-OutputBaseFilename=外贸工作台-Pro-v7.2.1-Windows-x64-Setup
-SetupIconFile=..\..\logo.ico
+OutputBaseFilename=外贸工作台-Pro-v7.2.2-Windows-x64-Setup
+SetupIconFile=..\..\tradedesk_app.ico
 Compression=lzma2/ultra64
 SolidCompression=yes
 WizardStyle=modern
@@ -32,6 +32,7 @@ Source: "..\..\dist\外贸工作台Pro\外贸工作台.exe"; DestDir: "{app}"; F
 Source: "..\..\dist\外贸工作台Pro\_internal\*"; DestDir: "{app}\_internal"; Flags: ignoreversion recursesubdirs createallsubdirs
 Source: "..\..\config.json"; DestDir: "{app}"; Flags: onlyifdoesntexist
 Source: "..\..\logo.ico"; DestDir: "{app}"; Flags: ignoreversion
+Source: "..\..\tradedesk_app.ico"; DestDir: "{app}"; Flags: ignoreversion
 Source: "..\..\web\*"; DestDir: "{app}\web"; Flags: ignoreversion recursesubdirs createallsubdirs
 Source: "..\..\assets\26DWBXT-1.pdf"; DestDir: "{app}\assets"; Flags: ignoreversion
 Source: "..\..\assets\duowei_logo.png"; DestDir: "{app}\assets"; Flags: ignoreversion
@@ -45,8 +46,8 @@ Source: "..\..\reply_templates.json"; DestDir: "{app}"; Flags: ignoreversion
 Name: "{app}\data"
 
 [Icons]
-Name: "{group}\{#MyAppName}"; Filename: "{app}\{#MyAppExeName}"; IconFilename: "{app}\logo.ico"
-Name: "{autodesktop}\{#MyAppName}"; Filename: "{app}\{#MyAppExeName}"; IconFilename: "{app}\logo.ico"; Tasks: desktopicon
+Name: "{group}\{#MyAppName}"; Filename: "{app}\{#MyAppExeName}"; IconFilename: "{app}\tradedesk_app.ico"
+Name: "{autodesktop}\{#MyAppName}"; Filename: "{app}\{#MyAppExeName}"; IconFilename: "{app}\tradedesk_app.ico"; Tasks: desktopicon
 
 [Registry]
 Root: HKCU; Subkey: "Software\Microsoft\Windows\CurrentVersion\Run"; ValueType: string; ValueName: "TradeDeskCRM"; ValueData: """{app}\{#MyAppExeName}"""; Flags: uninsdeletevalue; Tasks: autostart

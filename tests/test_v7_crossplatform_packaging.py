@@ -118,6 +118,7 @@ def test_release_archives() -> None:
         check(zf.testzip() is None, "Windows zip 校验无损坏")
         names = zf.namelist()
         check(any(n.endswith("/外贸工作台.exe") for n in names), "Windows zip 含 外贸工作台.exe")
+        check(any(n.endswith("/tradedesk_app.ico") for n in names), "Windows zip 含独立新图标 tradedesk_app.ico")
         check(any("/_internal/" in n for n in names), "Windows zip 含高速免解压运行库 _internal/")
         check(any(n.endswith("/一键安装到本机.bat") for n in names), "Windows zip 含 一键安装到本机.bat")
         check(not any("25DWBXT-1.pdf" in n for n in names), "Windows zip 已排除旧版 25DWBXT-1.pdf")
@@ -377,7 +378,7 @@ def test_icon_standards() -> None:
     check("fetch(" not in splash, "启动闪屏已移除跨域 JS fetch，改由 Python 直接 load_url")
     check(webview is not None, "pywebview 原生桌面窗口依赖已就绪")
     from PIL import Image
-    for rel in ("logo.ico", "web/logo.png", "assets/app_icon_1024.png"):
+    for rel in ("logo.ico", "tradedesk_app.ico", "web/logo.png", "assets/app_icon_1024.png"):
         fp = ROOT / rel
         check(fp.exists(), f"图标文件存在 ({rel})")
         if not fp.exists():

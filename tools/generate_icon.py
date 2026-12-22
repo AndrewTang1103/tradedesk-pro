@@ -331,13 +331,19 @@ def main() -> int:
         format="ICO",
         sizes=[(sz, sz) for sz in ico_sizes],
     )
+    app_ico_path = ROOT / "tradedesk_app.ico"
+    ico_master.save(
+        app_ico_path,
+        format="ICO",
+        sizes=[(sz, sz) for sz in ico_sizes],
+    )
 
     # 4. 配套矢量 SVG 母版
     svg_path = ROOT / "assets" / "app_icon.svg"
     _write_svg(svg_path)
 
     # 验证输出四角 Alpha 与 ICO 分辨率
-    for fp in (mac_path, web_path, ico_path):
+    for fp in (mac_path, web_path, ico_path, app_ico_path):
         im = Image.open(fp)
         rgba = im.convert("RGBA")
         corners = [rgba.getpixel((0, 0))[3], rgba.getpixel((im.width - 1, 0))[3], rgba.getpixel((0, im.height - 1))[3], rgba.getpixel((im.width - 1, im.height - 1))[3]]

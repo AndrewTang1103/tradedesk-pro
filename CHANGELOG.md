@@ -2,6 +2,14 @@
 
 本项目遵循 [语义化版本 SemVer 2.0.0](https://semver.org/lang/zh-CN/)：`MAJOR.MINOR.PATCH`。
 
+## [7.2.2] - 2026-12-22
+
+### 修复与体验优化
+- **彻底解决桌面快捷方式仍显示旧白框图标的问题**：Windows 资源管理器按文件路径缓存 `.ico` 缩略图，覆盖同名 `logo.ico` 仍会命中旧缓存。现新增独立文件名 `tradedesk_app.ico`，并在 `一键安装到本机.bat`、`commercial.py`、`TradeDeskCRM.iss` 与 `InquiryCRM.spec` 中统一指向 `tradedesk_app.ico` + 调用 Win32 `SHChangeNotify(0x08000000)` 与 `ie4uinit.exe -show` 强制刷新桌面。
+- **强化原生桌面客户端质感**：
+  - 在 Windows 上设置独立 `SetCurrentProcessExplicitAppUserModelID("Duowei.TradeDeskPro.CRM")`，使任务栏与窗口图标独立归属「外贸工作台 Pro」。
+  - 原生窗口加载后自动注入 `td-desktop-app` 状态：隐藏非编辑区 Edge 右键菜单（输入框与选中文字仍保留复制/粘贴菜单）、屏蔽 `F12` / `Ctrl+U` / `Ctrl+Shift+I` 浏览器开发者快捷键、禁止菜单外壳误选文字与图片拖拽虚影。
+
 ## [7.2.1] - 2026-12-22
 
 ### 修复与性能优化

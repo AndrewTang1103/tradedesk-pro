@@ -1340,6 +1340,11 @@ html[data-theme="dark"] .qt-tax-bar{background:#22252e;border-color:#383c48}
 html[data-theme="dark"] .qt-rebate-chip.has-rebate{background:#163022;border-color:#2c7a4b;color:#6ee7a0}
 html[data-theme="dark"] .qt-rebate-chip.no-rebate{background:#332619;border-color:#8a5a2b;color:#f7c58a}
 
+/* ---------- 29. 原生桌面客户端质感（禁选菜单外壳、可复制正文） ---------- */
+html.td-desktop-app .sidebar,html.td-desktop-app .topbar,html.td-desktop-app .tabbar,html.td-desktop-app .nav,html.td-desktop-app .btn,html.td-desktop-app .v7-pill-tabs,html.td-desktop-app .side-foot{user-select:none;-webkit-user-select:none}
+html.td-desktop-app .content,html.td-desktop-app table,html.td-desktop-app input,html.td-desktop-app textarea,html.td-desktop-app code,html.td-desktop-app pre,html.td-desktop-app .drawer{user-select:text;-webkit-user-select:text}
+html.td-desktop-app img,html.td-desktop-app .btn{-webkit-user-drag:none}
+
 /* ---------- 16. 减弱动效全覆盖 ---------- */
 html[data-motion="reduce"] *,html[data-motion="reduce"] *::before,html[data-motion="reduce"] *::after{animation:none!important;transition:none!important}
 html[data-motion="reduce"] .v7-scroll-prog{display:none!important}

@@ -222,6 +222,8 @@ def _assemble_windows_release(app_src: Path) -> Path:
         shutil.copy2(app_src, out_dir / "外贸工作台.exe")
     if (ROOT / "logo.ico").exists():
         shutil.copy2(ROOT / "logo.ico", out_dir / "logo.ico")
+    if (ROOT / "tradedesk_app.ico").exists():
+        shutil.copy2(ROOT / "tradedesk_app.ico", out_dir / "tradedesk_app.ico")
     if VERSION_FILE.exists():
         shutil.copy2(VERSION_FILE, out_dir / "VERSION.json")
     for doc_name in ("CHANGELOG.md", "DEVELOPMENT.md"):
@@ -266,11 +268,13 @@ if exist "_internal" (
   )
 )
 if exist "logo.ico" copy /y "logo.ico" "%INST%\logo.ico" >nul
+if exist "tradedesk_app.ico" copy /y "tradedesk_app.ico" "%INST%\tradedesk_app.ico" >nul
 if exist "VERSION.json" copy /y "VERSION.json" "%INST%\VERSION.json" >nul
 if not exist "%INST%\config.json" if exist "config.json" copy /y "config.json" "%INST%\config.json" >nul
 
-echo   [2/3] 正在生成桌面与开始菜单快捷方式...
-powershell -NoProfile -Command "$ws=New-Object -ComObject WScript.Shell; $desk=[Environment]::GetFolderPath('Desktop'); $s=$ws.CreateShortcut((Join-Path $desk '外贸工作台 Pro.lnk')); $s.TargetPath='%INST%\外贸工作台.exe'; $s.WorkingDirectory='%INST%'; if(Test-Path '%INST%\logo.ico'){$s.IconLocation='%INST%\logo.ico'}; $s.Save(); $sm=Join-Path ([Environment]::GetFolderPath('Programs')) '外贸工作台 Pro.lnk'; $s2=$ws.CreateShortcut($sm); $s2.TargetPath='%INST%\外贸工作台.exe'; $s2.WorkingDirectory='%INST%'; if(Test-Path '%INST%\logo.ico'){$s2.IconLocation='%INST%\logo.ico'}; $s2.Save()" >nul 2>nul
+echo   [2/3] 正在生成桌面与开始菜单快捷方式（刷新系统图标缓存）...
+powershell -NoProfile -Command "$ws=New-Object -ComObject WScript.Shell; $ico='%INST%\tradedesk_app.ico'; if(-not (Test-Path $ico)){$ico='%INST%\logo.ico'}; $desk=[Environment]::GetFolderPath('Desktop'); $s=$ws.CreateShortcut((Join-Path $desk '外贸工作台 Pro.lnk')); $s.TargetPath='%INST%\外贸工作台.exe'; $s.WorkingDirectory='%INST%'; if(Test-Path $ico){$s.IconLocation=$ico+',0'}; $s.Save(); $sm=Join-Path ([Environment]::GetFolderPath('Programs')) '外贸工作台 Pro.lnk'; $s2=$ws.CreateShortcut($sm); $s2.TargetPath='%INST%\外贸工作台.exe'; $s2.WorkingDirectory='%INST%'; if(Test-Path $ico){$s2.IconLocation=$ico+',0'}; $s2.Save(); Add-Type -TypeDefinition 'using System; using System.Runtime.InteropServices; public class ShNotify { [DllImport(\"shell32.dll\")] public static extern void SHChangeNotify(int wEventId, uint uFlags, IntPtr dwItem1, IntPtr dwItem2); }' -ErrorAction SilentlyContinue; [ShNotify]::SHChangeNotify(0x08000000, 0, [IntPtr]::Zero, [IntPtr]::Zero)" >nul 2>nul
+ie4uinit.exe -show >nul 2>nul
 
 (
   echo @echo off

@@ -285,4 +285,29 @@
       area.querySelectorAll('[data-depth]').forEach((el) => { el.style.transform = 'translate3d(0,0,0)'; });
     });
   }
+
+  // 10. 原生桌面窗口下隐藏非编辑区浏览器右键菜单与查看源代码快捷键
+  function applyDesktopLogin() {
+    if (!(window.__TD_DESKTOP__ || window.pywebview || /TradeDeskPro\//i.test(navigator.userAgent || ''))) return;
+    document.documentElement.classList.add('td-desktop-app');
+    if (document.documentElement.dataset.tdDesktopWired === '1') return;
+    document.documentElement.dataset.tdDesktopWired = '1';
+    document.addEventListener('contextmenu', (e) => {
+      const t = e.target;
+      if (t && t.closest && t.closest('input,textarea,[contenteditable="true"]')) return;
+      e.preventDefault();
+    });
+    document.addEventListener('keydown', (e) => {
+      const k = (e.key || '').toLowerCase();
+      if (e.key === 'F12' || ((e.ctrlKey || e.metaKey) && k === 'u') || ((e.ctrlKey || e.metaKey) && e.shiftKey && k === 'i')) {
+        e.preventDefault();
+      }
+    }, true);
+    document.addEventListener('dragstart', (e) => {
+      if (e.target && e.target.tagName === 'IMG') e.preventDefault();
+    });
+  }
+  window.tdApplyDesktopChrome = applyDesktopLogin;
+  applyDesktopLogin();
+  window.addEventListener('pywebviewready', applyDesktopLogin);
 })();
