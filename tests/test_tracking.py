@@ -318,5 +318,69 @@ with locked_db() as c:
     m = tracking.manual(c, {"bl_no": "NOFILE0000001", "vessel": "X SHIP"})
 check("手动登记的没有原件，重新识别说清楚", not tracking.reparse(locked_db, m["id"])["ok"])
 
+print("v7.2.5 回归：隐藏控制台窗口 + 手机号误认过滤 + 德翔双语样单/附页")
+if sys.platform == "win32":
+    kw = core.win_no_window_kwargs()
+    check("win_no_window_kwargs 返回 CREATE_NO_WINDOW 与隐藏 STARTUPINFO",
+          bool(kw.get("creationflags")) and kw.get("startupinfo") is not None and kw["startupinfo"].wShowWindow == 0, kw)
+for fn in ("payment_ai.py", "parser.py", "tracking.py", "commercial.py", "notifier.py", "updater.py", "voice_asr.py"):
+    src = (ROOT / fn).read_text(encoding="utf-8")
+    check(f"{fn} 已接入 win_no_window_kwargs", "win_no_window_kwargs" in src)
+
+# 回归 1：扫描件提单（Ocean Vessel 下方紧贴 MOBILE 手机号 + 附页 ßL Number 表格）
+ts_scan = """TS LINES BILL OF LADING
+Shipper                Carrier Ref.:    B/L No.:
+BEIJING DUOWEI         800610277 6
+Ocean Vessel:          Voyage No.:
+MOBILE: + 966530170024
+EMAIL:ABDUL.HAQ@OBEIKAN.COM.SA  TS HONGKONG  2604W
+Place of Receipt       Port of Loading
+XINGANG, CHINA         XINGANG, CHINA
+Port of Discharge      Place of Delivery
+JEDDAH, SAUDI ARABIA   JEDDAH, SAUDI ARABIA
+ATTACHED SHEET
+ßL Number  Vessel Name  Voyage
+800610277546  TS HONGKONG  2604W
+<<Container Details>>
+TSSU5140078 / 40HQ
+TLLU8714103 / 40HQ
+TSSU5046502 / 40HQ
+TEMU7848299 / 40HQ
+TRHU8021863 / 40HQ
+"""
+r_scan = tracking.recognize(ts_scan, "BILL-OF-LADING-TSLHKGB604W7154.pdf", use_ai=False)
+check("扫描件附页提单：提单号/船公司/船名/航次/港口/5柜全对，且不含手机号",
+      r_scan["bl_no"] == "800610277546" and r_scan["carrier"] == "T.S. Lines"
+      and r_scan["vessel"] == "TS HONGKONG" and r_scan["voyage"] == "2604W"
+      and r_scan["pol"] == "CNTSN" and r_scan["pod"] == "SAJED"
+      and len(r_scan["containers"]) == 5
+      and "MOBILE" not in r_scan["vessel"].upper() and "966530170024" not in r_scan["voyage"],
+      r_scan)
+
+# 回归 2：中英双语 TSL 样单（提单号：TSLTIWA610W5222 / TS TACOMA/2610W / 括号中文港口标签）
+ts_bilingual = """TSL 样单
+Shipper （ 发货人 ） 全英文大写
+BEIJING DUOWEI EISPT INTERNATIONAL
+提单号 ： TSLTIWA610W5222
+Consignee （ 收货人 ）
+MOBILE # +966 579277749
+Ocean Vessel( 船名 )Voy.No.( 航次 )      Port of Loading （ 装货港 ）
+TS TACOMA/2610W                          XINGANG,CHINA
+Port of Discharge （ 卸货港 ）             Final Destination （ 最终目的地 ）
+JEDDAH,SAUDI ARABIA                      JEDDAH,SAUDI ARABIA
+Container: TLLU8626487 MAGU5613036
+"""
+r_bi = tracking.recognize(ts_bilingual, "TSLTIWA610W5222-TSL 样单.pdf", use_ai=False)
+check("中英双语 TSL 样单：提单号/船公司/船名/航次/港名全对",
+      r_bi["bl_no"] == "TSLTIWA610W5222" and r_bi["carrier"] == "T.S. Lines"
+      and r_bi["vessel"] == "TS TACOMA" and r_bi["voyage"] == "2610W"
+      and r_bi["pol"] == "CNTSN" and r_bi["pod"] == "SAJED"
+      and r_bi["pol_text"] == "XINGANG,CHINA" and r_bi["pod_text"] == "JEDDAH,SAUDI ARABIA",
+      r_bi)
+
+check("中文日期解析 2026年09月28日", tracking._parse_date("装船日期：2026年09月28日") == "2026-09-28")
+check("纯长数字航次 966530170024 被拒绝", not tracking._is_valid_voyage("966530170024"))
+check("真实航次 2604W / 0RDN6W1MA 通过", tracking._is_valid_voyage("2604W") and tracking._is_valid_voyage("0RDN6W1MA"))
+
 print("\n通过 %d 项，失败 %d 项" % (ok, fail))
 sys.exit(1 if fail else 0)

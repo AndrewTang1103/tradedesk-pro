@@ -144,8 +144,10 @@ def _parse_pdf(path: Path) -> tuple[str, str]:
     exe = shutil.which("pdftotext")
     if exe:
         try:
+            from core import win_no_window_kwargs
             r = subprocess.run([exe, "-layout", str(path), "-"],
-                               capture_output=True, timeout=25)
+                               capture_output=True, timeout=25,
+                               **win_no_window_kwargs())
             text = _decode(r.stdout)
             if len(text.strip()) > 40:
                 return text, "pdftext:pdftotext"

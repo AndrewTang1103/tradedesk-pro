@@ -2,6 +2,17 @@
 
 本项目遵循 [语义化版本 SemVer 2.0.0](https://semver.org/lang/zh-CN/)：`MAJOR.MINOR.PATCH`。
 
+## [7.2.5] - 2026-12-22
+
+### 修复与识别增强
+- **彻底消除后台跳 CMD / PowerShell 黑框闪烁**：
+  - 在 `core.py` 新增公共 `win_no_window_kwargs()`（`CREATE_NO_WINDOW` + `STARTUPINFO(SW_HIDE)`），统一接入 `payment_ai.py`（Windows OCR PowerShell）、`notifier.py`、`parser.py`、`tracking.py`、`commercial.py`、`updater.py` 与 `voice_asr.py`。
+  - `payment_ai._read_image()` 新增 `fast=True` 模式供提单 OCR 原图直出，避免套用收款回单多变体试错循环反复调起 PowerShell，识别速度提升 4 倍。
+- **全面修复扫描件与双语提单漏认/误认**：
+  - `tracking.read_file_text()` 扫描件 PDF 优先使用 `pypdfium2` 渲染，彻底修复附页倒置导致整页丢失提单号与柜号的问题（临时图放系统临时目录并自动清理）。
+  - 过滤 `MOBILE / EMAIL / TEL / 地址` 等联系方式误认作船名，拦截 8 位以上纯数字误认作航次（修复 `MOBILE: + 966530170024` 截胡 `Ocean Vessel`）。
+  - 支持 `ßL` OCR 误读、中文标签（`提单号`、`船名`、`航次`、`装货港`、`卸货港`、`2026年09月28日`）、7~10 位字母前缀提单号（如 `TSLTIWA610W5222`），并在 `_bl_from_name()` 中剥离上传自动添加的 14 位时间戳前缀。
+
 ## [7.2.4] - 2026-12-22
 
 ### 新增与更新通道升级

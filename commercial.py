@@ -515,7 +515,9 @@ def create_desktop_shortcut() -> dict:
     try:
         core.DATA.mkdir(parents=True, exist_ok=True)
         tmp_vbs.write_text(vbs, encoding="gbk", errors="replace")
-        subprocess.run(["cscript", "//nologo", str(tmp_vbs)], check=True, timeout=10)
+        subprocess.run(["cscript", "//nologo", str(tmp_vbs)], check=True, timeout=10,
+                       stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL,
+                       **core.win_no_window_kwargs())
         try:
             import ctypes
             ctypes.windll.shell32.SHChangeNotify(0x08000000, 0, None, None)

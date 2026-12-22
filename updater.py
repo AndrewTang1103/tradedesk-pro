@@ -472,7 +472,7 @@ def apply_update_zip(
             _record_migration(new_ver, f"update:{source}")
             if auto_restart:
                 try:
-                    subprocess.Popen(["cmd", "/c", str(swap_bat)], creationflags=0x00000008)
+                    subprocess.Popen(["cmd", "/c", str(swap_bat)], **core.win_no_window_kwargs())
                     threading.Timer(1.2, lambda: os._exit(0)).start()
                 except Exception:
                     auto_restart = False

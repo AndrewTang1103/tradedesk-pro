@@ -196,14 +196,13 @@ def _run_win_popup(title: str, body: str, sound: bool) -> None:
     env["TD_N_TITLE"] = title
     env["TD_N_BODY"] = body
     env["TD_N_SOUND"] = "1" if sound else "0"
-    flags = getattr(subprocess, "CREATE_NO_WINDOW", 0x08000000)
     subprocess.run(
         ["powershell", "-NoProfile", "-NonInteractive", "-WindowStyle", "Hidden", "-Command", ps_script],
         env=env,
-        creationflags=flags,
         stdout=subprocess.DEVNULL,
         stderr=subprocess.DEVNULL,
         timeout=15,
+        **core.win_no_window_kwargs(),
     )
 
 

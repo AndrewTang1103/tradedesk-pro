@@ -15,6 +15,7 @@ import os
 import re
 import shutil
 import sqlite3
+import subprocess
 import sys
 import threading
 import unicodedata
@@ -23,6 +24,19 @@ from datetime import datetime
 from email.header import decode_header
 from email.utils import getaddresses, parseaddr
 from pathlib import Path
+
+
+def win_no_window_kwargs() -> dict:
+    """Windows 下调用后台控制台程序（powershell/cmd/cscript/pdftotext/tesseract）时隐藏黑框。"""
+    if sys.platform != "win32":
+        return {}
+    si = subprocess.STARTUPINFO()
+    si.dwFlags |= subprocess.STARTF_USESHOWWINDOW
+    si.wShowWindow = 0  # SW_HIDE
+    return {
+        "creationflags": getattr(subprocess, "CREATE_NO_WINDOW", 0x08000000),
+        "startupinfo": si,
+    }
 
 
 def _runtime_paths():

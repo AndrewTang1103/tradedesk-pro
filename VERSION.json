@@ -1,12 +1,12 @@
 {
-  "version": "7.2.4",
+  "version": "7.2.5",
   "channel": "stable",
   "build_date": "2026-12-22",
   "min_compatible_db": "7.0.0",
   "notes": [
-    "接入无源码公开 GitHub Releases 更新通道（AndrewTang1103/tradedesk-pro-releases），新安装包开箱预置官方更新源并默认开启启动静默检查新版本",
-    "升级 updater.py 全面适配 Windows --onedir 目录版全量热替换（同步替换 外贸工作台.exe 与 _internal/ 并严格保护 data/ 与 config.json），修复相对 URL 拼接与平台资产选择",
-    "左下角版本号支持高亮提示「新版可用」并弹出更新提醒，更新中心新增「启动自动检查」开关与「恢复官方更新源」一键按钮",
-    "新增 tools/publish_release.py 一键创建无源码公开仓库并发布纯 ASCII 资产与绝对 URL release-manifest.json，同步升级 GitHub Actions CI/CD 自动双仓库发布"
+    "彻底消除 Windows 后台弹窗闪烁：新增 core.win_no_window_kwargs() 统一为 PowerShell OCR、桌面通知、pdftotext、tesseract、cscript、cmd 热替换及语音目录挂载注入 CREATE_NO_WINDOW 与 SW_HIDE",
+    "扫描版 PDF 提单改用 pypdfium2 渲染前 4 页（自动还原旋转/倒置附页），并启用提单 OCR 快速模式（fast=True 原图直出，耗时降至约 1.8 秒且不再反复调起多个 PowerShell 进程）",
+    "全面强化提单规则解析：过滤手机号/邮箱/地址误认作船名与航次、支持 7+ 位字母提单号前缀与中文标签（提单号/装货港/卸货港/中文日期）、识别 TSL 为 T.S. Lines 并剥离上传时间戳前缀",
+    "3 份实测德翔提单（扫描正本/附页、中英双语样单、电放单）的提单号、船公司、船名、航次、起运港/目的港及全部柜号均精准识别"
   ]
 }

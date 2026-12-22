@@ -489,10 +489,12 @@ def _windows_boxes(path: Path) -> list:
     out_f = Path(tempfile.gettempdir()) / ("crm_ocr_%s.txt" % tag)
     tmp.write_text(_WIN_OCR_PS, encoding="utf-8-sig")
     try:
-        r = subprocess.run([exe, "-NoProfile", "-NonInteractive",
+        from core import win_no_window_kwargs
+        r = subprocess.run([exe, "-NoProfile", "-NonInteractive", "-WindowStyle", "Hidden",
                             "-ExecutionPolicy", "Bypass", "-File", str(tmp),
                             str(path), str(out_f)],
-                           capture_output=True, timeout=120)
+                           capture_output=True, timeout=120,
+                           **win_no_window_kwargs())
         if out_f.exists():
             out = out_f.read_text(encoding="utf-8", errors="replace")
         else:
@@ -789,7 +791,7 @@ def _boxes_to_rows(items: list) -> list:
     return rows
 
 
-def _read_image(path: Path) -> dict:
+def _read_image(path: Path, fast: bool = False) -> dict:
     provs = ocr_providers()
     if not provs:
         return {"ok": False, "code": "need_ocr",
@@ -798,9 +800,9 @@ def _read_image(path: Path) -> dict:
                         "② 在「识别引擎设置」里配置兼容 OpenAI 的多模态模型，用视觉模型识别；"
                         "③ 先用手机/扫描软件的「提取文字」功能导出 txt 再上传。"}
     errs = []
-    preps = _ocr_variants(path)          # 放大 / 纠倾 / 去反光，多遍择优
+    preps = {} if fast else _ocr_variants(path)          # 收款回单多遍择优；提单 fast 模式优先原图直出
     try:
-        return _ocr_run(path, preps, provs, errs)
+        return _ocr_run(path, preps, provs, errs, fast=fast)
     finally:
         for f in (preps or {}).values():
             try:
@@ -857,12 +859,12 @@ def _ocr_rank(lines: list) -> tuple:
     return sc, conf
 
 
-def _ocr_run(path: Path, preps: dict, provs: list, errs: list) -> dict:
+def _ocr_run(path: Path, preps: dict, provs: list, errs: list, fast: bool = False) -> dict:
     """按「原图 → 预处理变体」多遍识别，用质量分裁决，取最优结果。
 
     单一预处理并不总更好：干净截图放大后反而会怪，拍照件不纠倾却必然错行。
     所以这里不预设谁更优，而是同一张图跑多遍，用 _ocr_rank 选赢家；
-    一旦某遍已经拼出高置信度的收款记录就立即收工，不多花时间。
+    一旦某遍已经拼出高置信度的收款记录（或 fast 模式下原图已读出充足文本）就立即收工。
     """
     for p in provs:
         if p == "vision":
@@ -872,30 +874,52 @@ def _ocr_run(path: Path, preps: dict, provs: list, errs: list) -> dict:
         if lines:
             rk, cf = _ocr_rank(lines)
             best = (rk, cf, lines, "原图")
-        # 早停：已拼出高置信度收款（大写校验通过），没必要再试变体
-        if not (best and best[1] >= 0.8):
-            tried = 0
-            deadline = time.time() + OCR_TIME_BUDGET
-            for name, img in (preps or {}).items():
-                if img == path or tried >= 3:
-                    continue
-                if time.time() > deadline:
-                    audit("OCR 变体 %s：超出 %ds 预算，停止尝试" % (path.name, OCR_TIME_BUDGET))
-                    break
-                tried += 1
-                l2, e2 = _ocr_pass(p, img)
-                if not l2:
-                    if e2:
-                        errs.append("%s(%s): %s" % (p, name, e2))
-                    continue
-                rk2, cf2 = _ocr_rank(l2)
-                tag = {"up": "放大增强", "deskew": "纠倾角", "bin": "去反光二值"}.get(name, name)
-                audit("OCR 变体 %s：%s 排名 %s（当前最优 %s）" %
-                      (path.name, tag, rk2, best[0] if best else "-"))
-                if not best or rk2 > best[0]:
-                    best = (rk2, cf2, l2, tag)
-                if best[1] >= 0.8:
-                    break
+        fast_enough = False
+        if fast and best:
+            joined_nospace = re.sub(r"\s+", "", "\n".join(best[2]))
+            if len(joined_nospace) >= 40 or len(best[2]) >= 3:
+                fast_enough = True
+        # fast 模式下若原图结果太少，仅懒生成并尝试 1 个放大增强变体
+        extra_preps = preps
+        lazy_tmp = {}
+        if fast and not fast_enough and not extra_preps:
+            try:
+                lazy_tmp = _ocr_variants(path)
+                extra_preps = lazy_tmp
+            except Exception:
+                extra_preps = {}
+        try:
+            # 早停：已拼出高置信度收款，或 fast 模式下原图文字已充足，没必要再试变体
+            if not fast_enough and not (best and best[1] >= 0.8):
+                tried = 0
+                max_tries = 1 if fast else 3
+                deadline = time.time() + OCR_TIME_BUDGET
+                for name, img in (extra_preps or {}).items():
+                    if img == path or tried >= max_tries:
+                        continue
+                    if time.time() > deadline:
+                        audit("OCR 变体 %s：超出 %ds 预算，停止尝试" % (path.name, OCR_TIME_BUDGET))
+                        break
+                    tried += 1
+                    l2, e2 = _ocr_pass(p, img)
+                    if not l2:
+                        if e2:
+                            errs.append("%s(%s): %s" % (p, name, e2))
+                        continue
+                    rk2, cf2 = _ocr_rank(l2)
+                    tag = {"up": "放大增强", "deskew": "纠倾角", "bin": "去反光二值"}.get(name, name)
+                    audit("OCR 变体 %s：%s 排名 %s（当前最优 %s）" %
+                          (path.name, tag, rk2, best[0] if best else "-"))
+                    if not best or rk2 > best[0]:
+                        best = (rk2, cf2, l2, tag)
+                    if best[1] >= 0.8:
+                        break
+        finally:
+            for f in lazy_tmp.values():
+                try:
+                    f.unlink()
+                except Exception:
+                    pass
         if not best:
             errs.append("%s: %s" % (p, err))
             continue

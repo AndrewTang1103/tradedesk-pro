@@ -99,12 +99,12 @@ def _safe_ascii_dir(mdir: Path) -> Path:
                 if (junc / "tokens.txt").exists():
                     return junc
             else:
-                flags = getattr(subprocess, "CREATE_NO_WINDOW", 0)
+                from core import win_no_window_kwargs
                 subprocess.run(
                     ["cmd", "/c", "mklink", "/J", str(junc), s],
                     check=True,
                     capture_output=True,
-                    creationflags=flags,
+                    **win_no_window_kwargs(),
                 )
                 if junc.exists():
                     return junc

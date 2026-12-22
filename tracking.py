@@ -55,7 +55,7 @@ CARRIERS = [
     ("Hapag-Lloyd", ("HLCU", "HAPAG")), ("ONE", ("ONEY", "OCEAN NETWORK EXPRESS")), ("Evergreen", ("EGLV", "EVERGREEN")),
     ("HMM", ("HDMU", "HYUNDAI MERCHANT", "HMM ")), ("Yang Ming", ("YMLU", "YANG MING")), ("ZIM", ("ZIMU", "ZIM INTEGRATED")),
     ("PIL", ("PCIU", "PACIFIC INTERNATIONAL LINES")), ("Wan Hai", ("WHLC", "WAN HAI")), ("SITC", ("SITC",)),
-    ("T.S. Lines", ("TSLINES", "T.S. LINES", "TS LINES", "T.S.LINES", "@5IS. LINES")), ("KMTC", ("KMTU", "KMTC")),
+    ("T.S. Lines", ("TSLINES", "T.S. LINES", "TS LINES", "T.S.LINES", "@5IS. LINES", "TSL")), ("KMTC", ("KMTU", "KMTC")),
     ("Emirates Shipping", ("ESPU", "EMIRATES SHIPPING")), ("Gold Star", ("GOSU", "GOLD STAR")),
 ]
 
@@ -78,7 +78,8 @@ for _code, _p in earth.PORTS.items():
 MONTHS = {m: i for i, m in enumerate(("JAN", "FEB", "MAR", "APR", "MAY", "JUN", "JUL", "AUG", "SEP", "OCT", "NOV", "DEC"), 1)}
 DATE_PAT = re.compile(r"\b(\d{1,2})\s*[-/. ]?\s*(JAN|FEB|MAR|APR|MAY|JUN|JUL|AUG|SEP|OCT|NOV|DEC)[A-Z]*\.?\s*[-/., ]?\s*(20\d{2})\b"
                       r"|\b(20\d{2})[-/.](\d{1,2})[-/.](\d{1,2})\b"
-                      r"|\b(JAN|FEB|MAR|APR|MAY|JUN|JUL|AUG|SEP|OCT|NOV|DEC)[A-Z]*\.?\s+(\d{1,2}),?\s+(20\d{2})\b", re.I)
+                      r"|\b(JAN|FEB|MAR|APR|MAY|JUN|JUL|AUG|SEP|OCT|NOV|DEC)[A-Z]*\.?\s+(\d{1,2}),?\s+(20\d{2})\b"
+                      r"|(20\d{2})\s*年\s*(\d{1,2})\s*月\s*(\d{1,2})\s*日?", re.I)
 CONTAINER_RE = re.compile(r"\b([A-Z]{3}[UJZ])\s?(\d{6})\s?(\d)\b")
 
 _RUN = threading.Lock()          # 同一时间只跑一次检查
@@ -220,6 +221,8 @@ def _parse_date(s: str) -> str:
             d = date(int(m.group(3)), MONTHS[m.group(2).upper()[:3]], int(m.group(1)))
         elif m.group(4):
             d = date(int(m.group(4)), int(m.group(5)), int(m.group(6)))
+        elif m.group(10):
+            d = date(int(m.group(10)), int(m.group(11)), int(m.group(12)))
         else:
             d = date(int(m.group(9)), MONTHS[m.group(7).upper()[:3]], int(m.group(8)))
         return d.isoformat()
@@ -232,8 +235,64 @@ def _segments(line: str):
     return [(m.start(), m.group(0).strip()) for m in re.finditer(r"\S+(?: \S+)*", line)]
 
 
-LABEL_WORDS = re.compile(r"(?i)\b(vessel|voyage|port of|place of|bill of lading|number|shipper|consignee|notify|marks|"
-                         r"container|description|freight|pre[- ]?carri|receipt|delivery|date of issue)\b")
+LABEL_WORDS = re.compile(r"(?i)\b(vessel|voyage|port of|place of|final destination|destination|bill of lading|number|shipper|consignee|notify|marks|"
+                         r"container|description|freight|pre[- ]?carri|receipt|delivery|date of issue)\b|"
+                         r"(?:船名|航次|装货港|卸货港|目的港|起运港|最终目的地|提单号|发货人|收货人|通知人|货描|唛头|付费方式|出单方式)")
+
+_NON_VESSEL_RE = re.compile(
+    r"(?i)(?:\b(?:MOBILE|TEL|FAX|PHONE|EMAIL|MAIL|VAT|IMPORTER|STREET|ROAD|BUILDING|CO\.|LTD|LIMITED|COMPANY|CORP|"
+    r"SAUDI|CHINA|DISTRICT|SQUARE|FLOOR|UNIT|ATTN|FREIGHT|PREPAID|COLLECT|ORIGINAL|SHIPPER|CONSIGNEE|NOTIFY|AGENT|"
+    r"TO\s+ORDER|NEGOTIABLE|COPY|PAGE|PORT|LOADING|DISCHARGE|RECEIPT|DELIVERY|DESTINATION|DESCRIPTION|GOODS|MARKS|"
+    r"BOX|CITY|INDUSTR(?:Y|IAL)|KINGDOM|NUMBER|REFERENCE|REF)\b|@|\+\s*\d{5,}|P\.?\s*O\.?\s*BOX|CR\s*-)"
+)
+
+
+def _is_valid_voyage(v: str) -> bool:
+    s = (v or "").strip().upper()
+    if not (2 <= len(s) <= 12):
+        return False
+    if not re.search(r"\d", s):
+        return False
+    if not re.fullmatch(r"[A-Z0-9\-]+", s):
+        return False
+    # 拦截手机号 / 提单号 / 邮编等纯 8 位及以上数字
+    if re.fullmatch(r"\d{8,}", s):
+        return False
+    return True
+
+
+def _is_bad_vessel_cand(s: str) -> bool:
+    t = (s or "").strip()
+    if not t:
+        return True
+    if _NON_VESSEL_RE.search(t):
+        return True
+    if len(re.findall(r"[A-Za-z]", t)) < 3:
+        return True
+    return False
+
+
+def _clean_label_junk(s: str) -> str:
+    t = (s or "").strip()
+    t = re.sub(r"[（(]\s*(?:船名|航次|装货港|卸货港|目的港|起运港|最终目的地|提单号|发货人|收货人|通知人|货描|唛头|付费方式|出单方式)\s*[）)]?", "", t)
+    t = re.sub(r"^[：:、.\s（）()]+", "", t)
+    return t.strip()
+
+
+def _is_label_only(seg: str) -> bool:
+    t = (seg or "").strip()
+    if not t:
+        return True
+    if re.match(r"^(?:[（(]\s*[\u4e00-\u9fff/ ]+[）)]?)$", t):
+        return True
+    cleaned = _clean_label_junk(t)
+    if not cleaned:
+        return True
+    if t.startswith(("（", "(")) and not re.search(r"[A-Za-z0-9]{2,}", cleaned):
+        return True
+    if re.match(r"(?i)^(no\.?|number|voyage|voy\.?\s*no\.?|port|place|date)\b", cleaned):
+        return True
+    return False
 
 
 def _below(lines, i, col, width=40, depth=4):
@@ -245,8 +304,9 @@ def _below(lines, i, col, width=40, depth=4):
         if all(LABEL_WORDS.search(tx) for _, tx in segs):
             continue                      # 下一行还是标签
         st, tx = min(segs, key=lambda s: min(abs(s[0] - col), abs(s[0] + len(s[1]) / 2 - col)))
-        if abs(st - col) <= 25 or st <= col < st + len(tx):
-            return tx
+        dist = min(abs(st - col), abs(st + len(tx) / 2 - col))
+        if dist <= 45 or st <= col < st + len(tx):
+            return re.sub(r"\s{2,}", " ", tx).strip()
     return ""
 
 
@@ -259,26 +319,36 @@ def _label_value(lines, pats, same_line=True, depth=4):
                 continue
             if same_line:
                 rest = line[m.end():]
-                rest = re.sub(r"^\s*[:：.#]?\s*", "", rest)
+                rest = re.sub(r"^[\s:：.#]+", "", rest)
                 seg = re.split(r"\s{3,}", rest.strip())[0] if rest.strip() else ""
-                if seg and len(seg) >= 3 and not re.match(r"(?i)^(no\.?|number|voyage|port|place|date)\b", seg):
-                    return seg
+                if seg and not _is_label_only(seg):
+                    seg = _clean_label_junk(seg)
+                    if seg and len(seg) >= 3 and not _is_label_only(seg) and not re.match(r"(?i)^(no\.?|number|voyage|port|place|date)\b", seg):
+                        return seg
             v = _below(lines, i, m.start(), depth=depth)
             if v:
-                return v
+                cv = _clean_label_junk(v)
+                if cv and not _is_label_only(cv):
+                    return cv
     return ""
 
 
-VOY_RE = re.compile(r"^(?P<name>[A-Z][A-Z0-9 .'\-]{2,40}?)\s*(?:V\.?|VOY\.?|/)?\s*(?P<voy>(?=[0-9A-Z]*\d)[0-9A-Z]{3,10}[EWNS]?|\d{1,2}[EWNS])$")
+VOY_RE = re.compile(r"^(?P<name>[A-Z][A-Z0-9 .'\-]{2,40}?)\s*(?:V\.?|VOY\.?|/)?\s*(?P<voy>(?=[0-9A-Z]*\d)[0-9A-Z]{2,12}[EWNS]?)$")
 
 
 def _split_vessel(s: str):
     s = re.sub(r"(?i)^\s*(M/?V|MV\.?|M\.V\.)\s+", "", (s or "").strip().upper())
     s = re.sub(r"\s+", " ", s)
+    if _is_bad_vessel_cand(s):
+        return "", ""
     m = VOY_RE.match(s)
     if m and len(m.group("name").strip()) >= 3:
         name = m.group("name").strip(" ./-")
-        return name, m.group("voy")
+        voy = m.group("voy").strip()
+        if not _is_bad_vessel_cand(name) and _is_valid_voyage(voy):
+            return name, voy
+    if _is_bad_vessel_cand(s):
+        return "", ""
     return s.strip(" ./-"), ""
 
 
@@ -290,53 +360,90 @@ def parse_bl(text: str) -> dict:
     out = {"bl_no": "", "carrier": "", "vessel": "", "voyage": "", "imo": "", "pol": "", "pod": "",
            "pol_text": "", "pod_text": "", "onboard_date": "", "issue_date": "", "containers": []}
 
-    # 提单号
-    v = _label_value(lines, [r"BILL\s+OF\s+LADING\s+(?:NO\.?|NUMBER)", r"\bB\s*/\s*L\s*(?:NO\.?|NUMBER|#)", r"\bBL\s+(?:NO\.?|NUMBER)"])
-    m = re.search(r"\b([A-Z]{2,6}\d[A-Z0-9]{5,16}|\d{9,14})\b", v.upper()) if v else None
+    # 提单号（支持英文 B/L、OCR 误读 ßL 及中文「提单号：」）
+    bl_pats = [
+        r"BILL\s+OF\s+LADING\s+(?:NO\.?|NUMBER)",
+        r"(?<![A-Z])[Bß]\s*/?\s*L\s*(?:NO\.?|NUMBER|N\.?(?=\s*[:：.])|#)",
+        r"\bBL\s+(?:NO\.?|NUMBER)",
+        r"(?:提单号|海运单号|运单号)",
+    ]
+    v = _label_value(lines, bl_pats)
+    m = re.search(r"\b([A-Z]{2,10}\d[A-Z0-9]{4,16}|\d{9,14})\b", v.upper()) if v else None
     if m:
         out["bl_no"] = m.group(1)
-    # 船名航次：表格「船名 / 航次」两列，或「Vessel / Voyage」写在一起
+    # 船名航次：表格「BL Number / Vessel Name / Voyage」多列，或「Vessel / Voyage」写在一起
     for i, line in enumerate(lines):
         if re.search(r"(?i)vessel\s+name\s+voyage", line) and i + 1 < len(lines):
-            seg = lines[i + 1].split()
+            nxt = lines[i + 1].strip()
+            cols_2 = [x.strip() for x in re.split(r"\s{2,}", nxt) if x.strip()]
+            seg = cols_2 if len(cols_2) >= 3 else nxt.split()
             if len(seg) >= 3:
-                if not out["bl_no"] and re.fullmatch(r"[A-Z0-9]{8,20}", seg[0]):
-                    out["bl_no"] = seg[0]
-                out["vessel"], out["voyage"] = " ".join(seg[1:-1]).upper(), seg[-1].upper()
+                cand_bl = re.sub(r"[^A-Z0-9]", "", seg[0].upper())
+                cand_voy = seg[-1].upper().strip()
+                cand_vsl = re.sub(r"\s+", " ", " ".join(seg[1:-1])).upper().strip()
+                if re.fullmatch(r"[A-Z0-9]{8,20}", cand_bl):
+                    if not out["bl_no"] or len(cand_bl) > len(out["bl_no"]):
+                        out["bl_no"] = cand_bl
+                if not _is_bad_vessel_cand(cand_vsl) and _is_valid_voyage(cand_voy):
+                    out["vessel"], out["voyage"] = cand_vsl, cand_voy
             break
     if not out["vessel"]:
         for i, line in enumerate(lines):
-            m = re.search(r"(?i)(ocean\s+)?vessel(\s*(name|/|&|and)\s*voy(age)?(\.|\s*no\.?)?)?", line)
-            if not m or re.search(r"(?i)pre[- ]?carri", line[:m.start()] + "x") and not re.search(r"(?i)vessel", line[m.start():]):
+            m = re.search(r"(?i)(ocean\s+)?vessel(\s*(?:[（(]\s*船名\s*[）)]|name|/|&|and)\s*voy(?:age)?(?:\.|\s*no\.?)?(?:\s*[（(]\s*航次\s*[）)])?)?", line)
+            if not m or (re.search(r"(?i)pre[- ]?carri", line[:m.start()] + "x") and not re.search(r"(?i)vessel", line[m.start():])):
                 continue
-            same = re.sub(r"^\s*[:：]?\s*", "", line[m.end():])
-            cand = re.split(r"\s{3,}", same.strip())[0] if same.strip() else ""
-            if not cand or re.search(r"(?i)voyage|port|place|no\.", cand):
-                cand = _below(lines, i, m.start(), depth=3)
-            if not cand:
-                # OCR 后列对不齐：标签下一行整行就是「船名 航次」
-                for j in range(i + 1, min(len(lines), i + 4)):
-                    t = lines[j].strip()
-                    if re.fullmatch(r"[A-Z][A-Z .'\-]{2,30}\s+(?=[0-9A-Z]*\d)[0-9A-Z]{3,10}", t):
-                        cand = t
+            same_raw = line[m.end():]
+            same_raw = re.split(r"(?i)port\s+of\s+loading|装货港", same_raw)[0]
+            same_raw = re.sub(r"(?i)[（(]\s*(?:船名|航次)\s*[）)]|voy(?:age)?\.?\s*no\.?", " ", same_raw)
+            same = re.sub(r"^\s*[:：()（）]?\s*", "", same_raw)
+            cand_list = []
+            same_seg = re.split(r"\s{3,}", same.strip())[0] if same.strip() else ""
+            if same_seg and not _is_label_only(same_seg) and not re.search(r"(?i)\b(voyage|port|place|no\.)\b", same_seg):
+                cand_list.append(same_seg)
+            # 扫描下方 1~4 行中的所有片段，优先选择带合法航次且非手机号/地址的片段
+            for j in range(i + 1, min(len(lines), i + 5)):
+                row_txt = lines[j]
+                if not row_txt.strip():
+                    continue
+                for _, seg_tx in _segments(row_txt):
+                    if _is_bad_vessel_cand(seg_tx) or _port_code(seg_tx) == seg_tx.strip().upper():
+                        continue
+                    cand_list.append(seg_tx)
+                # OCR 后同一行右侧可能是「船名  航次」被拆成两个段，尝试最后两个非地址段组合
+                good_segs = [tx for _, tx in _segments(row_txt) if not _is_bad_vessel_cand(tx) and not re.fullmatch(r"[A-Z]{2,5}\d{5,}", tx.upper())]
+                if len(good_segs) >= 2 and _is_valid_voyage(good_segs[-1]):
+                    cand_list.insert(0, good_segs[-2] + " " + good_segs[-1])
+                elif len(good_segs) == 1:
+                    s_clean = good_segs[0].strip()
+                    if re.fullmatch(r"[A-Z][A-Z .'\-/]{2,35}\s*(?=[0-9A-Z]*\d)[0-9A-Z]{2,10}", s_clean.upper()):
+                        cand_list.insert(0, s_clean)
+            # 先选能拆出合法航次的，再退回只认出船名的
+            best_name, best_voy = "", ""
+            for cd in cand_list:
+                if _port_code(cd) == cd.strip().upper():
+                    continue
+                nm, vy = _split_vessel(cd)
+                if nm and not _is_bad_vessel_cand(nm):
+                    if vy and _is_valid_voyage(vy):
+                        best_name, best_voy = nm, vy
                         break
-            if cand and re.search(r"[A-Z]{3}", cand.upper()) and not _port_code(cand) == cand:
-                name, voy = _split_vessel(cand)
-                if name and not re.search(r"(?i)\b(port|loading|discharge|receipt|delivery)\b", name):
-                    out["vessel"], out["voyage"] = name, voy
-                    break
+                    if not best_name:
+                        best_name = nm
+            if best_name:
+                out["vessel"], out["voyage"] = best_name, best_voy
+                break
     if not out["voyage"]:
-        v = _label_value(lines, [r"VOYAGE\s+(?:NUMBER|NO\.?)", r"\bVOY\.?\s*NO\.?"])
-        m = re.search(r"\b((?=[0-9A-Z]*\d)[0-9A-Z]{3,12})\b", v.upper()) if v else None
-        if m:
+        v = _label_value(lines, [r"VOYAGE\s+(?:NUMBER|NO\.?)", r"\bVOY\.?\s*NO\.?", r"航次"])
+        m = re.search(r"\b((?=[0-9A-Z]*\d)[0-9A-Z]{2,12})\b", v.upper()) if v else None
+        if m and _is_valid_voyage(m.group(1)):
             out["voyage"] = m.group(1)
     # 港口
-    out["pol_text"] = _label_value(lines, [r"PORT\s+OF\s+LOADING"], same_line=True)
-    out["pod_text"] = _label_value(lines, [r"PORT\s+OF\s+DISCHARGE"], same_line=True)
+    out["pol_text"] = _clean_label_junk(_label_value(lines, [r"PORT\s+OF\s+LOADING"], same_line=True))
+    out["pod_text"] = _clean_label_junk(_label_value(lines, [r"PORT\s+OF\s+DISCHARGE"], same_line=True))
     if not out["pod_text"]:
-        out["pod_text"] = _label_value(lines, [r"PLACE\s+OF\s+DELIVERY", r"FINAL\s+DESTINATION"])
+        out["pod_text"] = _clean_label_junk(_label_value(lines, [r"PLACE\s+OF\s+DELIVERY", r"FINAL\s+DESTINATION"]))
     for k in ("pol_text", "pod_text"):
-        if len(out[k]) > 60 or LABEL_WORDS.search(out[k]):
+        if len(out[k]) > 60 or LABEL_WORDS.search(out[k]) or _is_label_only(out[k]):
             out[k] = ""
     out["pol"] = _pick(out["pol_text"], True)
     out["pod"] = _pick(out["pod_text"], False)
@@ -362,13 +469,13 @@ def parse_bl(text: str) -> dict:
             out["pod"] = far[0] if far else ""
     # 日期：装船日期优先，没有就用签发日期
     for i, line in enumerate(lines):
-        if re.search(r"(?i)(shipped|laden|loaded)\s+on\s+board|on\s*board\s+date|date\s+of\s+(shipment|loading)|board\s+the\s+vessel", line):
+        if re.search(r"(?i)(shipped|laden|loaded)\s+on\s+board|on\s*board\s+date|date\s+of\s+(shipment|loading)|board\s+the\s+vessel|装船日期|开船日期", line):
             d = _parse_date(line) or next((_parse_date(lines[j]) for j in range(max(0, i - 2), min(len(lines), i + 3)) if _parse_date(lines[j])), "")
             if d:
                 out["onboard_date"] = d
                 break
     for i, line in enumerate(lines):
-        if re.search(r"(?i)date\s+of\s+issue|place\s+and\s+date|issue\s+date", line):
+        if re.search(r"(?i)date\s+of\s+issue|place\s+and\s+date|issue\s+date|签发日期", line):
             # 扫描件 OCR 后日期常常跑到标签上面几行
             near = [j for k in range(1, 5) for j in (i + k, i - k) if 0 <= j < len(lines)]
             d = _parse_date(line) or next((_parse_date(lines[j]) for j in near if _parse_date(lines[j])), "")
@@ -510,14 +617,33 @@ def read_file_text(path: Path) -> str:
     imgs, tmp = [], []
     try:
         if ext == "pdf":
-            # 扫描件 PDF：每页就是一张图，直接取出来（不用装渲染工具）
-            from pypdf import PdfReader
-            for i, page in enumerate(PdfReader(str(path)).pages[:4]):
-                for im in list(page.images)[:1]:
-                    f = path.with_name("%s.p%d%s" % (path.stem, i + 1, Path(im.name).suffix or ".jpg"))
-                    f.write_bytes(im.data)
-                    imgs.append(f)
-                    tmp.append(f)
+            import tempfile
+            # 优先使用 pypdfium2 渲染（自动应用 PDF 旋转/镜像变换矩阵，避免附页倒置丢失）
+            try:
+                import pypdfium2 as pdfium
+                doc = pdfium.PdfDocument(str(path))
+                try:
+                    for i in range(min(4, len(doc))):
+                        im = doc[i].render(scale=2.5).to_pil()
+                        fd, fpath = tempfile.mkstemp(prefix="td_bl_p%d_" % (i + 1), suffix=".png")
+                        os.close(fd)
+                        fp = Path(fpath)
+                        im.save(fp, "PNG")
+                        imgs.append(fp)
+                        tmp.append(fp)
+                finally:
+                    doc.close()
+            except Exception as pe:
+                log("WARN", "pypdfium2 渲染提单失败，回退 pypdf 取图：%s" % pe)
+                from pypdf import PdfReader
+                for i, page in enumerate(PdfReader(str(path)).pages[:4]):
+                    for im in list(page.images)[:1]:
+                        fd, fpath = tempfile.mkstemp(prefix="td_bl_img%d_" % (i + 1), suffix=(Path(im.name).suffix or ".jpg"))
+                        os.close(fd)
+                        fp = Path(fpath)
+                        fp.write_bytes(im.data)
+                        imgs.append(fp)
+                        tmp.append(fp)
         elif ext in ("jpg", "jpeg", "png", "bmp", "tif", "tiff", "webp"):
             imgs = [path]
     except Exception as e:
@@ -537,10 +663,10 @@ def read_file_text(path: Path) -> str:
 
 
 def ocr_image(path: Path) -> str:
-    """一张图 → 文字。用收款识别那套 OCR（RapidOCR / Windows 自带 OCR）；都没有时试 tesseract。"""
+    """一张图 → 文字。用收款识别那套 OCR（fast 模式原图直出，避免重复弹窗与耗时）；都没有时试 tesseract。"""
     try:
         import payment_ai
-        r = payment_ai._read_image(path)
+        r = payment_ai._read_image(path, fast=True)
         if r.get("ok") and r.get("text"):
             return r["text"]
     except Exception as e:
@@ -548,8 +674,11 @@ def ocr_image(path: Path) -> str:
     try:
         import shutil
         import subprocess
+        from core import win_no_window_kwargs
         if shutil.which("tesseract"):
-            out = subprocess.run(["tesseract", str(path), "-", "--psm", "6"], capture_output=True, timeout=120)
+            out = subprocess.run(["tesseract", str(path), "-", "--psm", "6"],
+                                 capture_output=True, timeout=120,
+                                 **win_no_window_kwargs())
             return out.stdout.decode("utf-8", "replace")
     except Exception:
         pass
@@ -849,13 +978,13 @@ def verify(f: dict, text: str = "", name: str = "") -> dict:
         f["bl_no"] = nm
         conf["bl_no"] = "name"
         checks.append({"field": "bl_no", "text": "单据上没认出提单号，用的是文件名里的 %s" % nm})
-    # 船名：不能是公司名、抬头字样
+    # 船名：不能是公司名、抬头字样、手机号/邮箱
     v = (f.get("vessel") or "").upper()
-    if v and re.search(r"\b(TO ORDER|NEGOTIABLE|LTD|LIMITED|CO\.|COMPANY|CORP|SHIPPER|CONSIGNEE|NOTIFY|ORIGINAL|COPY|PAGE)\b", v):
-        checks.append({"field": "vessel", "text": "认出的船名「%s」像是抬头或公司名，已清空，请填写" % f["vessel"]})
+    if v and _is_bad_vessel_cand(v):
+        checks.append({"field": "vessel", "text": "认出的船名「%s」像是抬头、公司名或联系方式，已清空，请填写" % f["vessel"]})
         f["vessel"] = ""
-    if f.get("voyage") and not re.search(r"\d", f["voyage"]):
-        checks.append({"field": "voyage", "text": "航次「%s」里没有数字，不像航次，已清空" % f["voyage"]})
+    if f.get("voyage") and not _is_valid_voyage(f["voyage"]):
+        checks.append({"field": "voyage", "text": "航次「%s」格式异常（可能误认了手机号或非航次字符），已清空" % f["voyage"]})
         f["voyage"] = ""
     # 港口：出口业务，起运港应该在中国
     pol, pod = f.get("pol") or "", f.get("pod") or ""
@@ -888,7 +1017,11 @@ def verify(f: dict, text: str = "", name: str = "") -> dict:
 
 
 def _bl_from_name(name: str) -> str:
-    m = re.search(r"\b([A-Z]{3,6}\d[A-Z0-9]{6,14}|\d{10,14})\b", (name or "").upper().replace("_", " "))
+    clean = Path(str(name or "")).name
+    # 剥离保存原件时自动添加的 14 位时间戳前缀（如 20261222163145_）及常见 YYYYMMDD 日期前缀
+    clean = re.sub(r"^\d{14}[_\- ]+", "", clean)
+    clean = re.sub(r"^20\d{6}[_\- ]+", "", clean)
+    m = re.search(r"\b([A-Z]{3,10}\d[A-Z0-9]{5,14}|\d{10,14})\b", clean.upper().replace("_", " "))
     return m.group(1) if m else ""
 
 
