@@ -138,7 +138,10 @@ def _api(path: str, timeout=1.2):
 
 
 def _running_info():
-    """端口上已经有工作台在跑时，返回它的 /api/settings；没有返回 None。"""
+    """端口上已经有工作台在跑时，优先探测免登录本机健康接口 /api/health，兼容旧版 /api/settings。"""
+    h = _api("/api/health", 0.6)
+    if h and h.get("ok") and h.get("version"):
+        return {"_version": h.get("version"), "_base": h.get("base", ""), "_port": h.get("port", PORT)}
     d = _api("/api/settings", 0.6)
     return d if (d and d.get("_version")) else None
 
@@ -154,6 +157,22 @@ def _same_program(d) -> bool:
     except Exception:
         same_dir = False
     return same_dir and d.get("_version") == APP_VERSION
+
+
+def _try_show_running_window() -> bool:
+    """通知已运行的原生桌面客户端把主窗口唤起到前台。"""
+    try:
+        req = urllib.request.Request(
+            URL + "api/window/show",
+            data=b"",
+            method="POST",
+            headers={"X-TradeDesk-Launcher": "1"},
+        )
+        with _LOCAL.open(req, timeout=1.2) as r:
+            d = json.loads(r.read())
+            return bool(d and d.get("shown"))
+    except Exception:
+        return False
 
 
 def _ask_old_to_quit(wait=6.0) -> bool:
@@ -225,12 +244,14 @@ def _resolve_running() -> bool:
         return False
     if _same_program(d):
         if not BACKGROUND:
-            open_ui()                            # 同一份程序：非静默模式时打开界面
+            if not _try_show_running_window():
+                open_ui()
         return True
     if _ask_old_to_quit():                   # 别的版本或别的文件夹：请它让位
         return False
     if not BACKGROUND and _tell_old_running(d):
-        open_ui()
+        if not _try_show_running_window():
+            open_ui()
     return True
 
 
@@ -330,7 +351,7 @@ def _tray_image():
     return None
 
 
-def make_tray(on_open, on_show_panel, on_quit, on_sync=None, on_test_notify=None):
+def make_tray(on_open, on_show_panel, on_quit, on_sync=None, on_test_notify=None, second_label="显示控制台"):
     """返回 (icon, None)；做不出托盘时返回 (None, 原因)。"""
     if sys.platform == "darwin":
         return None, "macOS 使用程序坞与原生通知中心"
@@ -343,7 +364,7 @@ def make_tray(on_open, on_show_panel, on_quit, on_sync=None, on_test_notify=None
         return None, "找不到图标文件或没有安装 Pillow"
     items = [pystray.MenuItem("打开外贸工作台", lambda *_: on_open(), default=True)]
     if on_show_panel:
-        items.append(pystray.MenuItem("显示控制台", lambda *_: on_show_panel()))
+        items.append(pystray.MenuItem(second_label, lambda *_: on_show_panel()))
     if on_sync:
         items.append(pystray.MenuItem("立即同步邮箱", lambda *_: on_sync()))
     if on_test_notify:
@@ -633,10 +654,230 @@ def _plain_panel(root, tk, ttk, act):
 
     return status, stats
 
+def _build_splash_html(port: int, version: str) -> str:
+    """商业级原生桌面启动闪屏（内嵌透明图标，自动检测本机 /api/health 就绪后无缝进入登录/主页）。"""
+    import base64
+    logo_uri = ""
+    for p in (RES / "web" / "logo.png", BASE / "web" / "logo.png"):
+        try:
+            if p.exists():
+                b64 = base64.b64encode(p.read_bytes()).decode("ascii")
+                logo_uri = f"data:image/png;base64,{b64}"
+                break
+        except Exception:
+            pass
+    logo_tag = f'<img class="sp-logo" src="{logo_uri}" alt="TradeDesk Pro">' if logo_uri else ""
+    target = f"http://127.0.0.1:{port}/"
+    health = f"http://127.0.0.1:{port}/api/health"
+    return f"""<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>外贸工作台 Pro</title>
+<style>
+  *{{box-sizing:border-box;margin:0;padding:0}}
+  html,body{{width:100%;height:100%;overflow:hidden;background:#081a38;color:#f4f7fc;
+    font-family:"Microsoft YaHei UI","PingFang SC","Segoe UI",system-ui,sans-serif;
+    display:flex;align-items:center;justify-content:center;user-select:none}}
+  .sp-wrap{{display:flex;flex-direction:column;align-items:center;text-align:center;padding:40px 28px;max-width:440px}}
+  .sp-logo{{width:92px;height:92px;margin-bottom:22px;display:block;filter:drop-shadow(0 14px 28px rgba(0,0,0,.42));
+    animation:spFloat 2.4s ease-in-out infinite}}
+  h1{{font-size:26px;font-weight:700;letter-spacing:-.02em;color:#ffffff;margin-bottom:8px}}
+  .sp-sub{{font-size:13px;color:rgba(203,218,242,.82);letter-spacing:.02em;margin-bottom:28px}}
+  .sp-bar{{width:210px;height:4px;border-radius:999px;background:rgba(255,255,255,.14);overflow:hidden;margin-bottom:14px}}
+  .sp-bar i{{display:block;width:42%;height:100%;border-radius:999px;background:#38bdf8;
+    animation:spSlide 1.25s cubic-bezier(.4,0,.2,1) infinite}}
+  .sp-tip{{font-size:12px;color:rgba(165,188,224,.78);min-height:18px}}
+  @keyframes spSlide{{0%{{transform:translateX(-110%)}}100%{{transform:translateX(260%)}}}}
+  @keyframes spFloat{{0%,100%{{transform:translateY(0)}}50%{{transform:translateY(-4px)}}}}
+</style>
+</head>
+<body>
+  <div class="sp-wrap">
+    {logo_tag}
+    <h1>外贸工作台 Pro</h1>
+    <div class="sp-sub">v{version} · 本地私有商业工作台</div>
+    <div class="sp-bar"><i></i></div>
+    <div class="sp-tip" id="spTip">正在初始化安全环境与业务数据…</div>
+  </div>
+<script>
+(function(){{
+  var tries = 0;
+  var tip = document.getElementById('spTip');
+  var health = {json.dumps(health)};
+  var target = {json.dumps(target)};
+  function probe(){{
+    tries++;
+    fetch(health, {{ cache: 'no-store' }})
+      .then(function(r){{ return r.ok ? r.json() : null; }})
+      .then(function(d){{
+        if (d && d.ok) {{
+          if (tip) tip.textContent = '已就绪，正在进入工作台…';
+          setTimeout(function(){{ window.location.replace(target); }}, 80);
+          return;
+        }}
+        retry();
+      }})
+      .catch(retry);
+  }}
+  function retry(){{
+    if (tries > 200) {{
+      if (tip) tip.textContent = '启动时间较长，请查看 data/logs/launcher.log';
+      return;
+    }}
+    if (tries > 20 && tip) tip.textContent = '正在加载本地数据库与行业资源…';
+    setTimeout(probe, 160);
+  }}
+  probe();
+}})();
+</script>
+</body>
+</html>"""
+
+
+def _webview_storage_dir() -> Path:
+    if sys.platform == "win32" and FROZEN:
+        d = Path(os.environ.get("LOCALAPPDATA", str(BASE))) / "TradeDeskCRM" / "webview_data"
+    else:
+        d = BASE / "data" / "webview"
+    try:
+        d.mkdir(parents=True, exist_ok=True)
+    except Exception:
+        pass
+    return d
+
+
+def run_desktop_app():
+    """真正原生桌面应用模式（Windows Edge WebView2 / macOS WKWebView，无浏览器外壳与调试控制台）。"""
+    try:
+        import webview
+    except Exception as e:
+        print("pywebview 不可用（%s），回退到后台服务 + 独立窗口模式" % e, file=sys.stderr)
+        return run_headless("pywebview 不可用: %s" % e)
+
+    threading.Thread(target=start_server, daemon=True).start()
+
+    try:
+        webview.settings["ALLOW_DOWNLOADS"] = True
+    except Exception:
+        pass
+
+    wv_storage = _webview_storage_dir()
+    state = {"quitting": False, "tray": None, "told": False, "win": None}
+
+    splash_html = _build_splash_html(PORT, _own_version())
+    win = webview.create_window(
+        "外贸工作台 Pro",
+        html=splash_html,
+        width=1400,
+        height=880,
+        min_size=(1040, 680),
+        background_color="#081a38",
+        hidden=BACKGROUND,
+    )
+    state["win"] = win
+
+    def show_main_window():
+        w = state.get("win")
+        if w is None:
+            return
+        try:
+            w.show()
+            w.restore()
+        except Exception:
+            pass
+
+    def quit_all():
+        state["quitting"] = True
+        try:
+            if state["tray"]:
+                state["tray"].stop()
+        except Exception:
+            pass
+        try:
+            if state["win"] is not None:
+                state["win"].destroy()
+        except Exception:
+            pass
+        os._exit(0)
+
+    def _on_closing():
+        if state["quitting"]:
+            return True
+        if state["tray"] is not None:
+            try:
+                win.hide()
+                if not state["told"]:
+                    state["told"] = True
+                    try:
+                        state["tray"].notify(
+                            "外贸工作台 Pro 已缩至右下角托盘继续后台运行，新邮件与待办将弹窗提醒。",
+                            "后台守护中",
+                        )
+                    except Exception:
+                        pass
+                return False
+            except Exception:
+                return True
+        return True
+
+    try:
+        win.events.closing += _on_closing
+    except Exception:
+        pass
+
+    app.register_window_show(show_main_window)
+
+    icon, why = make_tray(
+        show_main_window,
+        lambda: _open_folder(BASE / "data"),
+        quit_all,
+        on_sync=_tray_sync_bg,
+        on_test_notify=_tray_test_bg,
+        second_label="打开数据目录",
+    )
+    state["tray"] = icon
+    if why:
+        print("托盘不可用：%s" % why, file=sys.stderr)
+
+    gui_backend = "edgechromium" if sys.platform == "win32" else None
+    ico_arg = None
+    for cand in (RES / "logo.ico", BASE / "logo.ico"):
+        if cand.exists():
+            ico_arg = str(cand)
+            break
+    try:
+        start_kw = {
+            "gui": gui_backend,
+            "private_mode": False,
+            "storage_path": str(wv_storage),
+        }
+        if ico_arg and sys.platform != "darwin":
+            start_kw["icon"] = ico_arg
+        webview.start(**start_kw)
+    except TypeError:
+        webview.start(gui=gui_backend, private_mode=False, storage_path=str(wv_storage))
+    except Exception as e:
+        print("原生窗口启动失败（%s），回退到后台服务 + 独立窗口模式" % e, file=sys.stderr)
+        try:
+            with open(_logfile, "a", encoding="utf-8", errors="replace") as f:
+                f.write("webview.start 失败:\n" + traceback.format_exc() + "\n")
+        except Exception:
+            pass
+        return run_headless("webview.start 失败: %s" % e)
+
+
 def run():
-    # 已有实例在跑：同一份程序就只打开界面；旧版本或别的文件夹的，先请它退出
+    # 已有实例在跑：优先唤醒原生主窗口；旧版本或别的文件夹的，先请它退出
     if _resolve_running():
         return
+
+    # 显式指定 --console 时保留旧版控制台窗口用于排查
+    if "--console" not in sys.argv:
+        if NO_UI or BROWSER_MODE:
+            return run_headless("CLI 模式")
+        return run_desktop_app()
 
     use_fancy = panel_ui_ok()
     try:

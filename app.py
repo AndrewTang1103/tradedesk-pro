@@ -85,6 +85,13 @@ ACTIVE_CUSTOMER = ("(merged_into IS NULL OR merged_into=0) "
                    "AND COALESCE(deleted_at,'')=''")
 ACCESS_HASH = ""          # 局域网模式下的访问口令哈希
 LAN_URL = ""
+_SHOW_WINDOW_CB = None
+
+
+def register_window_show(cb) -> None:
+    """由桌面原生壳（launcher.py / pywebview）注册唤醒主窗口回调。"""
+    global _SHOW_WINDOW_CB
+    _SHOW_WINDOW_CB = cb
 
 
 def key_hash(key: str) -> str:
@@ -393,6 +400,8 @@ class Handler(BaseHTTPRequestHandler):
             return True
         if p in ("/office/file", "/office/callback"):     # OnlyOffice 取文件 / 回传：靠签名放行，处理时再校验
             return True
+        if p == "/api/health" and is_local(self):
+            return True
         if p in ("/login", "/api/brand/public", "/api/brand/logo",
                  "/api/auth/login", "/api/auth/bootstrap", "/api/auth/recover", "/api/auth/local-enter"):
             return True
@@ -467,6 +476,15 @@ class Handler(BaseHTTPRequestHandler):
                                   "text/html; charset=utf-8")
             if p.startswith("/static/"):
                 return self._static(p[len("/static/"):])
+            if p == "/api/health":
+                if not is_local(self):
+                    return self._json({"ok": False, "message": "仅限本机健康检查"}, 403)
+                return self._json({
+                    "ok": True,
+                    "version": APP_VERSION,
+                    "base": str(BASE),
+                    "port": PORT,
+                })
             if p == "/api/brand/public":
                 return self._json(commercial.public_brand())
             if p == "/api/brand/logo":
@@ -1659,6 +1677,19 @@ class Handler(BaseHTTPRequestHandler):
     def do_POST(self):
         global ACCESS_HASH
         p = urlparse(self.path).path
+        if p == "/api/window/show":
+            if (self.client_address[0] or "") not in ("127.0.0.1", "::1") or \
+                    self.headers.get("X-TradeDesk-Launcher") != "1":
+                return self._send(403, b"forbidden", "text/plain")
+            cb = _SHOW_WINDOW_CB
+            shown = False
+            if callable(cb):
+                try:
+                    cb()
+                    shown = True
+                except Exception:
+                    shown = False
+            return self._json({"ok": True, "shown": shown})
         if p == "/api/shutdown":
             # 只给本机的启动器用：新版本启动时请旧版本让出端口。
             # 要求自定义请求头，网页里的脚本跨域发不出这个头，别的网站没法借浏览器关掉服务。

@@ -1122,19 +1122,52 @@ def build_formal_quote_xlsx(quote_head: dict, items: list[dict], prefs: dict | N
     s3.merge(4, tb5, 6, tb5)
     s3.merge(1, tb1, 2, tb5)
 
-    # ==================== Sheet 4: 成本与毛利核算（内部可编辑表）====================
-    s4 = _SheetBuilder([18, 26, 22, 14, 12, 15, 14, 10, 16, 16, 16, 12])
-    s4_hdr = ["版型编码", "项目名称", "镀层与涂层", "涂层加价(¥/t)", "数量", "含税成本(CNY)", f"对外单价({cur})", "汇率", "折合含税售价(CNY)", "成本合计(CNY)", "报价合计(CNY)", "毛利率"]
-    s4.next_row([(i, h, 1, None) for i, h in enumerate(s4_hdr, 1)], height=26)
+    # ==================== Sheet 4: 成本、退税与双口径毛利核算（内部可编辑表，绝不外泄至 Sheet 1）====================
+    import quotation as _qt_mod
+    im_meta = q.get("install_meta") if isinstance(q.get("install_meta"), dict) else {}
+    tax_cfg = q.get("tax_rebate") if isinstance(q.get("tax_rebate"), dict) else (
+        im_meta.get("tax_rebate") if isinstance(im_meta.get("tax_rebate"), dict) else {}
+    )
+    tax_res = _qt_mod.calc_quote_tax_rebate(items or [], cur, fx, tax_cfg)
+    tax_lines = tax_res.get("lines") or []
+    vat_rate = float(tax_res.get("vat_rate") or 0.13)
+    sur_rate = float(tax_res.get("surcharge_rate") or 0.12)
+    is_factory = tax_res.get("enterprise_type") == "factory"
+    tax_on = bool(tax_res.get("enabled"))
+
+    s4 = _SheetBuilder([16, 24, 20, 12, 10, 13, 13, 8, 14, 14, 14, 10, 10, 14, 14, 12])
+    s4_hdr = [
+        "版型编码", "项目名称", "镀层与涂层", "涂层加价(¥/t)", "数量", "含税成本(CNY)",
+        f"对外单价({cur})", "汇率", "折合含税售价(CNY)", "成本合计(CNY)", "报价合计(CNY)",
+        "不含退税毛利", "退税率", "预计退税(CNY)", "不退税税负(CNY)", "含退税毛利率",
+    ]
+    s4.next_row([(i, h, 1, None) for i, h in enumerate(s4_hdr, 1)], height=28)
     s4_start = s4.cur_row + 1
-    for it in (items or []):
+    for idx_i, it in enumerate(items or []):
         qty = round(float(it.get("qty_sqm") or 0), 2)
         cny_cost = round(float(it.get("unit_cost_cny") or 0), 2)
         up_fx = round(float(it.get("unit_price_fx") or 0), 2)
         coat_spec, coat_sur = _item_coating(it, default_coating)
+        tln = tax_lines[idx_i] if idx_i < len(tax_lines) else {}
+        r_rate = float(tln.get("rebate_rate") or 0.0)
+        reb_val = float(tln.get("rebate_cny") or 0.0)
+        vat_sur_val = round(float(tln.get("vat_cny") or 0.0) + float(tln.get("surcharge_cny") or 0.0), 2)
         rn = s4.cur_row + 1
         sale_cny = round(up_fx * fx, 2)
-        m_val = round((sale_cny - cny_cost) / sale_cny, 4) if sale_cny > 0 else 0.0
+        cost_sum = round(qty * cny_cost, 2)
+        sale_sum = round(qty * sale_cny, 2)
+        m_no_val = round((sale_sum - cost_sum - vat_sur_val) / sale_sum, 4) if sale_sum > 0 else 0.0
+        m_with_val = round((sale_sum - cost_sum - vat_sur_val + reb_val) / sale_sum, 4) if sale_sum > 0 else 0.0
+        if tax_on:
+            reb_formula = (
+                f"IF(M{rn}>0,ROUND(K{rn}*M{rn},2),0)"
+                if is_factory
+                else f"IF(M{rn}>0,ROUND(J{rn}/(1+{vat_rate:.4f})*M{rn},2),0)"
+            )
+            vat_formula = f"IF(M{rn}>0,0,ROUND(MAX(0,(K{rn}-J{rn})/(1+{vat_rate:.4f})*{vat_rate:.4f})*(1+{sur_rate:.4f}),2))"
+        else:
+            reb_formula = "0"
+            vat_formula = "0"
         s4.next_row([
             (1, it.get("profile_code") or "", 0, None),
             (2, it.get("profile_name") or "", 0, None),
@@ -1145,9 +1178,13 @@ def build_formal_quote_xlsx(quote_head: dict, items: list[dict], prefs: dict | N
             (7, up_fx, 5, None),
             (8, fx, 4, None),
             (9, sale_cny, 4, f"ROUND(G{rn}*H{rn},2)"),
-            (10, round(qty * cny_cost, 2), 4, f"ROUND(E{rn}*F{rn},2)"),
-            (11, round(qty * sale_cny, 2), 4, f"ROUND(E{rn}*I{rn},2)"),
-            (12, m_val, 8, f"IF(I{rn}>0,(I{rn}-F{rn})/I{rn},0)"),
+            (10, cost_sum, 4, f"ROUND(E{rn}*F{rn},2)"),
+            (11, sale_sum, 4, f"ROUND(E{rn}*I{rn},2)"),
+            (12, m_no_val, 8, f"IF(K{rn}>0,(K{rn}-J{rn}-O{rn})/K{rn},0)"),
+            (13, r_rate, 8, None),
+            (14, reb_val, 4, reb_formula),
+            (15, vat_sur_val, 4, vat_formula),
+            (16, m_with_val, 8, f"IF(K{rn}>0,(K{rn}-J{rn}-O{rn}+N{rn})/K{rn},0)"),
         ], height=21)
     s4_end = max(s4_start, s4.cur_row)
     tr4 = s4.cur_row + 1
@@ -1157,8 +1194,37 @@ def build_formal_quote_xlsx(quote_head: dict, items: list[dict], prefs: dict | N
         (6, "", 24, None), (7, "", 24, None), (8, "", 24, None), (9, "", 24, None),
         (10, 0, 24, f"SUM(J{s4_start}:J{s4_end})"),
         (11, 0, 24, f"SUM(K{s4_start}:K{s4_end})"),
-        (12, 0, 8, f"IF(K{tr4}>0,(K{tr4}-J{tr4})/K{tr4},0)"),
+        (12, 0, 8, f"IF(K{tr4}>0,(K{tr4}-J{tr4}-O{tr4})/K{tr4},0)"),
+        (13, "", 24, None),
+        (14, 0, 24, f"SUM(N{s4_start}:N{s4_end})"),
+        (15, 0, 24, f"SUM(O{s4_start}:O{s4_end})"),
+        (16, 0, 8, f"IF(K{tr4}>0,(K{tr4}-J{tr4}-O{tr4}+N{tr4})/K{tr4},0)"),
     ], height=22)
+
+    s4.next_row([(1, "", 0, None)], height=10)
+    mode_lbl = "内销含税（不计退税）" if not tax_on else ("生产企业免抵退" if is_factory else "外贸企业免退税")
+    sum_rows = [
+        ("出口退税核算口径", mode_lbl, f"增值税率 {vat_rate*100:.0f}% · 附加税 {sur_rate*100:.0f}%", None),
+        ("直接含税成本合计 (CNY)", tax_res["items_cost_inc_cny"], "", f"J{tr4}"),
+        ("对外货值折合 (CNY)", tax_res["items_sale_cny"], "", f"K{tr4}"),
+        ("预计出口退税合计 (CNY)", tax_res["rebate_total_cny"], f"占货值 {tax_res['rebate_pct']:.2f}%", f"N{tr4}"),
+        ("不退税增值税及附加 (CNY)", tax_res["vat_and_surcharge_cny"], "不退税品目视同内销测算", f"O{tr4}"),
+        ("不含退税直接净利 (CNY)", tax_res["profit_no_rebate_cny"], f"不含退税毛利率 {tax_res['margin_no_rebate_pct']:.2f}%", f"K{tr4}-J{tr4}-O{tr4}"),
+        ("含退税财务总毛利 (CNY)", tax_res["profit_with_rebate_cny"], f"综合毛利率 {tax_res['margin_with_rebate_pct']:.2f}%", f"K{tr4}-J{tr4}-O{tr4}+N{tr4}"),
+    ]
+    for idx_s, (lbl, val, note, fml) in enumerate(sum_rows):
+        is_hl = idx_s in (3, 6)
+        style_k = 26 if not is_hl else 24
+        style_v = 25 if fml is None else (4 if not is_hl else 24)
+        rn_s = s4.cur_row + 1
+        s4.next_row([
+            (1, lbl, style_k, None), (2, "", style_k, None),
+            (3, val, style_v, fml), (4, "", style_v, None),
+            (5, note, 0, None), (6, "", 0, None), (7, "", 0, None),
+        ], height=20)
+        s4.merge(1, rn_s, 2, rn_s)
+        s4.merge(3, rn_s, 4, rn_s)
+        s4.merge(5, rn_s, 7, rn_s)
 
     # ==================== 组装 OOXML ZIP（支持多图多表）====================
     has_s2_draw = bool(s2_anchors)

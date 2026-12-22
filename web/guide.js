@@ -226,7 +226,7 @@
       const checks = st.checks || [];
       const doneCnt = checks.filter((x) => x.ok).length;
       return (
-        '<div class="v7-guide-note"><b>欢迎使用外贸工作台 Pro v7.1</b>：从邮箱抓询盘、客户 360 跟进、自动算价与 40HQ 装箱，到合同回款与商业部署授权，全部数据默认保存在本机，断网也能正常查阅与出稿。</div>' +
+        '<div class="v7-guide-note"><b>欢迎使用外贸工作台 Pro v7.2</b>：原生桌面客户端开箱即用，打通邮箱抓询盘、客户 360 跟进、自动算价（含出口退税与双口径毛利）与 40HQ 装箱、合同回款与商业部署授权。</div>' +
         '<div class="sec-title" style="margin:2px 0 0">当前电脑配置体检（已完成 ' + doneCnt + ' / ' + (checks.length || 5) + '）</div>' +
         (checks.length ? checks.map((c) =>
           '<div class="v7-guide-check">' +
@@ -361,7 +361,7 @@
       '<div class="v7-guide-grid">' +
         '<div class="v7-guide-card"><b>Windows (x64) 安装与升级</b>' +
           '<ol class="v7-guide-steps">' +
-            '<li>解压 <code>外贸工作台-Pro-v7.1.0-Windows-x64.zip</code>；</li>' +
+            '<li>解压 <code>外贸工作台-Pro-v7.2.0-Windows-x64.zip</code>；</li>' +
             '<li>双击 <b>「一键安装到本机.bat」</b>（免管理员、免装 Python）；</li>' +
             '<li>自动安装到 <code>%LOCALAPPDATA%\\TradeDeskCRM</code> 并生成桌面快捷方式；</li>' +
             '<li><b>无损升级</b>：先关闭托盘中的旧版，再运行新版安装脚本，客户 <code>data\\</code> 目录会完整保留。</li>' +
@@ -369,7 +369,7 @@
         '</div>' +
         '<div class="v7-guide-card"><b>MacBook M 系列 (M1–M4) 安装</b>' +
           '<ol class="v7-guide-steps">' +
-            '<li>解压 <code>外贸工作台-Pro-v7.1.0-macOS-AppleSilicon.zip</code>；</li>' +
+            '<li>解压 <code>外贸工作台-Pro-v7.2.0-macOS-AppleSilicon.zip</code>；</li>' +
             '<li>若提示“<b>Apple 无法验证</b>”（macOS 15 Sequoia 默认拦截）：弹窗点「完成」，去 <b>系统设置 → 隐私与安全性 → 拉到底部点「仍要打开」</b>；</li>' +
             '<li><b>零弹窗备选</b>：打开「终端」输入 <code>bash </code>（末尾带空格），把「双击安装-外贸工作台Pro.command」拖入终端后回车；</li>' +
             '<li>脚本自动生成 <b>外贸工作台 Pro.app</b>；需要免 Python 安装包可运行包内 <b>「打包成独立DMG分发版.command」</b>。</li>' +

@@ -73,12 +73,31 @@ try:
 except Exception:
     pass
 
-# Windows 系统托盘
+# Windows 系统托盘 + 跨平台原生 WebView 窗口（Edge WebView2 / macOS WKWebView）
 if sys.platform == 'win32':
     try:
         hiddenimports += collect_submodules('pystray')
     except Exception:
         pass
+    for pkg in ('webview', 'clr_loader', 'pythonnet'):
+        try:
+            d, b, h = collect_all(pkg)
+            datas += d
+            binaries += b
+            hiddenimports += h
+        except Exception:
+            pass
+else:
+    try:
+        d, b, h = collect_all('webview')
+        datas += d
+        binaries += b
+        hiddenimports += h
+    except Exception:
+        pass
+
+for extra_mod in ('webview', 'bottle', 'proxy_tools'):
+    hiddenimports.append(extra_mod)
 
 a = Analysis(
     ['launcher.py'],

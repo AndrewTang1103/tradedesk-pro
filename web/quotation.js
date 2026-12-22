@@ -111,6 +111,14 @@
       pallet_fee_total: 0,
       install_fee_usd: 0,
       install_meta: {},
+      tax_rebate: {
+        enabled: true,
+        enterprise_type: 'trade',
+        vat_rate: 0.13,
+        surcharge_rate: 0.12,
+        rate_mode: 'auto',
+        pass_to_price: false,
+      },
       remark: '',
       items: [],
     },
@@ -358,11 +366,13 @@
     const actualMargin = unitSaleCny > 0 ? (unitSaleCny - unitCostCny) / unitSaleCny : 0;
     const profObj = st.profiles.find((x) => x.code === cell.profile_code) || currentProfile();
     const coatSpec = cell.coating_spec || ((st.substrateCode || 'AZ100') + ' · PE');
+    const rRateDft = defaultItemRebateRate(cell.formula_code, cell.panel_kind);
     st.quote.items.push({
       profile_code: cell.profile_code,
       profile_name: cell.profile_name,
       formula_code: cell.formula_code,
       panel_kind: cell.panel_kind,
+      rebate_rate: rRateDft,
       pack_rule_code: profObj ? profObj.pack_rule_code : 'sandwich_wall',
       pack_cap_sqm: profObj ? profObj.pack_cap_sqm : 0,
       coating_code: cell.coating_code || st.coatingCode,
@@ -388,6 +398,7 @@
         substrate_code: cell.substrate_code || st.substrateCode,
         coating_spec: coatSpec,
         coating_surcharge_ton: +(cell.coating_surcharge_ton || 0),
+        rebate_rate: rRateDft,
       }),
       trace: cell.trace || [],
     });
@@ -410,15 +421,151 @@
     }
   }
 
+  function defaultItemRebateRate(formulaCode, panelKind) {
+    const fc = String(formulaCode || '').toLowerCase();
+    const pk = String(panelKind || '').toLowerCase();
+    if (fc === 'manual_fee') return 0;
+    if (fc === 'single_sheet_std' || pk === 'single') return 0;
+    return 0.13;
+  }
+
+  function ensureTaxCfg(q) {
+    if (!q.tax_rebate || typeof q.tax_rebate !== 'object') {
+      q.tax_rebate = {
+        enabled: true,
+        enterprise_type: 'trade',
+        vat_rate: 0.13,
+        surcharge_rate: 0.12,
+        rate_mode: 'auto',
+        pass_to_price: false,
+      };
+    }
+    if (q.tax_rebate.enabled === undefined) q.tax_rebate.enabled = true;
+    if (!q.tax_rebate.enterprise_type) q.tax_rebate.enterprise_type = 'trade';
+    if (!q.tax_rebate.vat_rate) q.tax_rebate.vat_rate = 0.13;
+    if (q.tax_rebate.surcharge_rate === undefined) q.tax_rebate.surcharge_rate = 0.12;
+    if (!q.tax_rebate.rate_mode) q.tax_rebate.rate_mode = 'auto';
+    q.tax_rebate.pass_to_price = !!q.tax_rebate.pass_to_price;
+    return q.tax_rebate;
+  }
+
+  function resolveItemRebateRate(it, q) {
+    const tc = ensureTaxCfg(q || st.quote);
+    const cur = String((q || st.quote).currency || 'USD').toUpperCase();
+    if (cur === 'CNY' || !tc.enabled || (it && it.formula_code === 'manual_fee')) return 0;
+    if (tc.rate_mode !== 'auto') {
+      const v = parseFloat(tc.rate_mode);
+      return isNaN(v) ? defaultItemRebateRate(it.formula_code, it.panel_kind) : Math.max(0, Math.min(0.25, v / 100));
+    }
+    if (it && it.rebate_rate !== undefined && it.rebate_rate !== null && it.rebate_rate !== '') {
+      return Math.max(0, Math.min(0.25, +it.rebate_rate || 0));
+    }
+    if (it && it.params && it.params.rebate_rate !== undefined && it.params.rebate_rate !== '') {
+      return Math.max(0, Math.min(0.25, +it.params.rebate_rate || 0));
+    }
+    return defaultItemRebateRate(it && it.formula_code, it && it.panel_kind);
+  }
+
+  function calcQuoteTaxRebate(q) {
+    const target = q || st.quote;
+    const tc = ensureTaxCfg(target);
+    const cur = String(target.currency || 'USD').toUpperCase();
+    const isExport = cur !== 'CNY';
+    const enabled = isExport && !!tc.enabled;
+    const ent = tc.enterprise_type === 'factory' ? 'factory' : 'trade';
+    const vat = Math.max(0.01, Math.min(0.25, +tc.vat_rate || 0.13));
+    const surRate = Math.max(0, Math.min(0.3, tc.surcharge_rate !== undefined ? +tc.surcharge_rate : 0.12));
+    const fx = Math.max(0.01, +target.fx_rate || 7.1);
+
+    let costInc = 0, saleCny = 0, rebateTotal = 0, vatTotal = 0, surTotal = 0, taxDiff = 0;
+    const lines = (target.items || []).map((it) => {
+      const qty = +it.qty_sqm || 0;
+      const lc = Math.round(qty * (+it.unit_cost_cny || 0) * 100) / 100;
+      const ls = Math.round(qty * (+it.unit_price_fx || 0) * fx * 100) / 100;
+      costInc += lc;
+      saleCny += ls;
+      const rRate = resolveItemRebateRate(it, target);
+      let lr = 0, lv = 0, lsur = 0, ld = 0;
+      if (enabled && it.formula_code !== 'manual_fee') {
+        if (rRate > 0) {
+          if (ent === 'factory') {
+            lr = Math.round(ls * rRate * 100) / 100;
+            ld = Math.round(ls * Math.max(0, vat - rRate) * 100) / 100;
+          } else {
+            const costEx = lc / (1 + vat);
+            lr = Math.round(costEx * rRate * 100) / 100;
+            ld = Math.round(costEx * Math.max(0, vat - rRate) * 100) / 100;
+          }
+        } else {
+          lv = Math.round(Math.max(0, (ls - lc) / (1 + vat) * vat) * 100) / 100;
+          lsur = Math.round(lv * surRate * 100) / 100;
+        }
+      }
+      rebateTotal += lr;
+      vatTotal += lv;
+      surTotal += lsur;
+      taxDiff += ld;
+      const lpNo = ls - lc - lv - lsur;
+      const lpWith = lpNo + lr;
+      return {
+        rebateRate: rRate,
+        rebateCny: lr,
+        vatCny: lv,
+        surchargeCny: lsur,
+        marginNoPct: ls > 0 ? (lpNo / ls * 100) : 0,
+        marginWithPct: ls > 0 ? (lpWith / ls * 100) : 0,
+      };
+    });
+
+    const vatAndSur = Math.round((vatTotal + surTotal) * 100) / 100;
+    const profitNo = Math.round((saleCny - costInc - vatAndSur) * 100) / 100;
+    const profitWith = Math.round((profitNo + rebateTotal) * 100) / 100;
+    return {
+      enabled,
+      isExport,
+      enterpriseType: ent,
+      vatRate: vat,
+      surchargeRate: surRate,
+      rateMode: tc.rate_mode,
+      passToPrice: !!tc.pass_to_price,
+      costIncCny: Math.round(costInc * 100) / 100,
+      saleCny: Math.round(saleCny * 100) / 100,
+      rebateTotalCny: Math.round(rebateTotal * 100) / 100,
+      rebatePct: saleCny > 0 ? (rebateTotal / saleCny * 100) : 0,
+      vatTotalCny: Math.round(vatTotal * 100) / 100,
+      surchargeTotalCny: Math.round(surTotal * 100) / 100,
+      vatAndSurchargeCny: vatAndSur,
+      taxDiffCny: Math.round(taxDiff * 100) / 100,
+      profitNoRebateCny: profitNo,
+      marginNoRebatePct: saleCny > 0 ? (profitNo / saleCny * 100) : 0,
+      profitWithRebateCny: profitWith,
+      marginWithRebatePct: saleCny > 0 ? (profitWith / saleCny * 100) : 0,
+      lines,
+    };
+  }
+
   function repriceQuoteLinesByMargin(marginVal) {
     const m = Math.min(0.95, Math.max(-0.5, +marginVal || 0));
     st.quote.target_margin = m;
     const fx = Math.max(0.01, +st.quote.fx_rate || 7.1);
+    const tc = ensureTaxCfg(st.quote);
+    const vat = Math.max(0.01, +tc.vat_rate || 0.13);
+    const isExport = String(st.quote.currency || 'USD').toUpperCase() !== 'CNY';
     let cnt = 0;
     (st.quote.items || []).forEach((it) => {
       const costCny = +it.unit_cost_cny || 0;
       if (it.formula_code === 'manual_fee' || costCny <= 0) return;
-      const saleCny = costCny / (1 - m);
+      const rRate = resolveItemRebateRate(it, st.quote);
+      let saleCny = costCny / (1 - m);
+      if (isExport && tc.enabled && tc.pass_to_price && rRate > 0) {
+        if (tc.enterprise_type === 'factory') {
+          const denom = Math.max(0.05, 1 + rRate - m);
+          saleCny = costCny / denom;
+        } else {
+          const netCost = costCny - (costCny / (1 + vat)) * rRate;
+          saleCny = netCost / (1 - m);
+        }
+      }
       const unitFx = Math.round((saleCny / fx) * 100) / 100;
       const realSaleCny = unitFx * fx;
       it.unit_price_fx = unitFx;
@@ -536,12 +683,25 @@
       freight_container_type: '40HQ',
       pallet_per_box: palletPerBox,
       pallet_containers: palletCnt,
+      tax_rebate: ensureTaxCfg(q),
     });
     return Object.assign({}, fr, { palletPerBox, palletCnt, palletTotal });
   }
 
   function hydrateQuoteFreight(q) {
     const im = (q.install_meta && typeof q.install_meta === 'object') ? q.install_meta : {};
+    if (im.tax_rebate && typeof im.tax_rebate === 'object') {
+      q.tax_rebate = Object.assign({
+        enabled: true,
+        enterprise_type: 'trade',
+        vat_rate: 0.13,
+        surcharge_rate: 0.12,
+        rate_mode: 'auto',
+        pass_to_price: false,
+      }, im.tax_rebate);
+    } else {
+      ensureTaxCfg(q);
+    }
     if (im.freight_per_box !== undefined && im.freight_per_box !== null) {
       q.freight_per_box = Math.max(0, +im.freight_per_box || 0);
       q.freight_containers = Math.max(0, Math.round(+im.freight_containers || 0));
@@ -1257,7 +1417,14 @@
                   '</div>' : '';
               return '<tr><td><div style="display:flex;align-items:center;gap:6px">' + miniCad +
                 '<div class="qt-line-spec"><b>' + esc(it.profile_name) + '</b><div class="cell-sub">' + esc(it.spec_summary) + '</div></div></div></td>' +
-                '<td class="qt-coat-cell"><div class="qt-coat-wrap"><span class="tag blue">' + esc(coatText) + '</span>' + (Math.abs(coatSur) >= 0.01 ? '<span class="tag ' + (coatSur > 0 ? 'orange' : 'green') + '">' + (coatSur > 0 ? '+¥' : '-¥') + num(Math.abs(coatSur), 0) + '/t</span>' : '') + '</div></td>' +
+                '<td class="qt-coat-cell"><div class="qt-coat-wrap"><span class="tag blue">' + esc(coatText) + '</span>' + (Math.abs(coatSur) >= 0.01 ? '<span class="tag ' + (coatSur > 0 ? 'orange' : 'green') + '">' + (coatSur > 0 ? '+¥' : '-¥') + num(Math.abs(coatSur), 0) + '/t</span>' : '') +
+                  (q.currency !== 'CNY' && it.formula_code !== 'manual_fee'
+                    ? (function () {
+                        const rr = Math.round(resolveItemRebateRate(it, q) * 100);
+                        return '<button type="button" class="qt-rebate-chip' + (rr > 0 ? ' has-rebate' : ' no-rebate') + '" data-rebate-cycle="' + idx + '" title="点击切换本行出口退税率（13% → 9% → 0% 不退税）">' + (rr > 0 ? ('退' + rr + '%') : '不退税') + '</button>';
+                      })()
+                    : '') +
+                  '</div></td>' +
                 '<td class="num"><input type="number" step="1" class="input qt-line-qty" data-idx="' + idx + '" value="' + esc(it.qty_sqm) + '" style="width:62px;height:30px;padding:0 6px"></td>' +
                 '<td class="num">' + num(it.unit_cost_cny) + '</td>' +
                 '<td class="num"><input type="number" step="0.01" class="input qt-line-fx" data-idx="' + idx + '" value="' + esc(it.unit_price_fx) + '" style="width:68px;height:30px;padding:0 6px"></td>' +
@@ -1270,12 +1437,47 @@
             }).join('') : '<tr><td colspan="9" class="empty">请在上方「多规格实时报价矩阵」中点击任意价格卡片加入报价单</td></tr>') +
           '</tbody></table></div>' +
 
-          '<div class="stat-grid qt-sum-grid" style="margin-top:14px">' +
-            '<div class="stat"><div class="k">板材总面积</div><div class="v">' + num(t.itemsSqm, 0) + '<small>㎡</small></div><div class="s">总重 ' + num(t.itemsWt / 1000, 2) + ' 吨</div></div>' +
-            '<div class="stat"><div class="k">整单综合毛利</div><div class="v">' + num(t.blendedMargin * 100, 1) + '<small>%</small></div><div class="s">成本 ¥' + num(t.itemsCostCny, 0) + ' · 安装 $' + num(q.install_fee_usd, 0) + '</div></div>' +
-            '<div class="stat"><div class="k">总报价 (CNY)</div><div class="v">¥' + num(t.totalCny, 0) + '</div><div class="s">含包装/海运/安装</div></div>' +
-            '<div class="stat warn"><div class="k">对外总报价 (' + esc(q.currency) + ')</div><div class="v">' + num(t.totalFx, 2) + '<small>' + esc(q.currency) + '</small></div><div class="s">' + esc(q.incoterm) + ' · ' + esc(q.valid_days) + '天有效</div></div>' +
-          '</div>' +
+          (function () {
+            const tax = calcQuoteTaxRebate(q);
+            const tc = ensureTaxCfg(q);
+            const taxBar = q.currency === 'CNY'
+              ? '<div class="qt-tax-bar is-domestic"><span class="hint">当前为人民币内销含税报价（CNY），不计出口退税。切换到 USD / EUR 等外币后自动启用出口退税与双口径毛利核算。</span></div>'
+              : '<div class="qt-tax-bar">' +
+                  '<div class="qt-tax-row">' +
+                    '<label class="qt-tax-check"><input type="checkbox" id="qtTaxEnabled"' + (tc.enabled ? ' checked' : '') + '><b>启用出口退税核算</b></label>' +
+                    '<select class="select qt-tax-sel" id="qtTaxEnt" aria-label="企业退税口径"' + (tc.enabled ? '' : ' disabled') + '>' +
+                      '<option value="trade"' + (tc.enterprise_type !== 'factory' ? ' selected' : '') + '>外贸企业 · 免退税</option>' +
+                      '<option value="factory"' + (tc.enterprise_type === 'factory' ? ' selected' : '') + '>生产企业 · 免抵退</option>' +
+                    '</select>' +
+                    '<select class="select qt-tax-sel" id="qtTaxMode" aria-label="退税率方案"' + (tc.enabled ? '' : ' disabled') + '>' +
+                      '<option value="auto"' + (tc.rate_mode === 'auto' ? ' selected' : '') + '>按板型智能匹配 (夹芯13%/单板0%)</option>' +
+                      '<option value="13"' + (tc.rate_mode === '13' ? ' selected' : '') + '>全部 13%</option>' +
+                      '<option value="9"' + (tc.rate_mode === '9' ? ' selected' : '') + '>全部 9%</option>' +
+                      '<option value="0"' + (tc.rate_mode === '0' ? ' selected' : '') + '>全部 0% (不退税)</option>' +
+                    '</select>' +
+                    '<select class="select qt-tax-sel-sm" id="qtTaxVat" aria-label="增值税率"' + (tc.enabled ? '' : ' disabled') + '>' +
+                      '<option value="0.13"' + (Math.abs((+tc.vat_rate || 0.13) - 0.13) < 0.005 ? ' selected' : '') + '>VAT 13%</option>' +
+                      '<option value="0.09"' + (Math.abs((+tc.vat_rate || 0.13) - 0.09) < 0.005 ? ' selected' : '') + '>VAT 9%</option>' +
+                    '</select>' +
+                    '<label class="qt-tax-check" title="勾选后将退税收益折入对外单价（降低外币报价抢单，同时守住含退税毛利红线）"><input type="checkbox" id="qtTaxPass"' + (tc.pass_to_price ? ' checked' : '') + (tc.enabled ? '' : ' disabled') + '><span>退税让利计入报价</span></label>' +
+                  '</div>' +
+                '</div>';
+            const sumCards = tax.enabled
+              ? '<div class="stat-grid qt-sum-grid qt-sum-grid-5" style="margin-top:12px">' +
+                  '<div class="stat"><div class="k">板材总面积</div><div class="v">' + num(t.itemsSqm, 0) + '<small>㎡</small></div><div class="s">总重 ' + num(t.itemsWt / 1000, 2) + ' 吨</div></div>' +
+                  '<div class="stat"><div class="k">不含退税毛利</div><div class="v">' + num(tax.marginNoRebatePct, 1) + '<small>%</small></div><div class="s">¥' + num(tax.profitNoRebateCny, 0) + (tax.vatAndSurchargeCny > 0 ? (' · 含税负 ¥' + num(tax.vatAndSurchargeCny, 0)) : '') + '</div></div>' +
+                  '<div class="stat ok"><div class="k">预计出口退税</div><div class="v">¥' + num(tax.rebateTotalCny, 0) + '</div><div class="s">占货值 ' + num(tax.rebatePct, 1) + '% · ' + (tax.enterpriseType === 'factory' ? '免抵退' : '免退税') + '</div></div>' +
+                  '<div class="stat ' + (tax.marginWithRebatePct < 10 ? 'warn' : 'ok') + '"><div class="k">含退税财务毛利</div><div class="v">' + num(tax.marginWithRebatePct, 1) + '<small>%</small></div><div class="s">总毛利 ¥' + num(tax.profitWithRebateCny, 0) + '</div></div>' +
+                  '<div class="stat warn"><div class="k">对外总报价 (' + esc(q.currency) + ')</div><div class="v">' + num(t.totalFx, 2) + '<small>' + esc(q.currency) + '</small></div><div class="s">' + esc(q.incoterm) + ' · ' + esc(q.valid_days) + '天有效</div></div>' +
+                '</div>'
+              : '<div class="stat-grid qt-sum-grid" style="margin-top:12px">' +
+                  '<div class="stat"><div class="k">板材总面积</div><div class="v">' + num(t.itemsSqm, 0) + '<small>㎡</small></div><div class="s">总重 ' + num(t.itemsWt / 1000, 2) + ' 吨</div></div>' +
+                  '<div class="stat"><div class="k">整单综合毛利</div><div class="v">' + num(t.blendedMargin * 100, 1) + '<small>%</small></div><div class="s">成本 ¥' + num(t.itemsCostCny, 0) + ' · 安装 $' + num(q.install_fee_usd, 0) + '</div></div>' +
+                  '<div class="stat"><div class="k">总报价 (CNY)</div><div class="v">¥' + num(t.totalCny, 0) + '</div><div class="s">含包装/海运/安装</div></div>' +
+                  '<div class="stat warn"><div class="k">对外总报价 (' + esc(q.currency) + ')</div><div class="v">' + num(t.totalFx, 2) + '<small>' + esc(q.currency) + '</small></div><div class="s">' + esc(q.incoterm) + ' · ' + esc(q.valid_days) + '天有效</div></div>' +
+                '</div>';
+            return taxBar + sumCards;
+          })() +
           apNotice +
           '<div class="form-actions" style="margin-top:14px">' +
             '<button type="button" class="btn btn-primary" id="btnQtSave">保存报价单</button>' +
@@ -2134,7 +2336,9 @@
           id: 0, quote_no: (st.overview && st.overview.next_quote_no) || '', title: '', customer_id: '', customer_name: '',
           inquiry_id: 0, incoterm: 'FOB', port: 'Tianjin / Xingang', currency: 'USD', fx_rate: liveRateFor('USD'), target_margin: 0.14,
           valid_days: 15, freight_per_box: 0, freight_containers: 0, freight_containers_manual: false, freight_container_type: '40HQ',
-          freight_total: 0, pallet_per_box: loadDefaultPalletPerBox(), pallet_fee_total: 0, install_fee_usd: 0, install_meta: {}, remark: '', items: [],
+          freight_total: 0, pallet_per_box: loadDefaultPalletPerBox(), pallet_fee_total: 0, install_fee_usd: 0, install_meta: {},
+          tax_rebate: { enabled: true, enterprise_type: 'trade', vat_rate: 0.13, surcharge_rate: 0.12, rate_mode: 'auto', pass_to_price: false },
+          remark: '', items: [],
         };
         render(); return;
       }
@@ -2163,6 +2367,23 @@
       }
       const delLine = e.target.closest('[data-del-line]');
       if (delLine) { st.quote.items.splice(+delLine.dataset.delLine, 1); render(); return; }
+      const rebCycle = e.target.closest('[data-rebate-cycle]');
+      if (rebCycle) {
+        const it = st.quote.items[+rebCycle.dataset.rebateCycle];
+        if (it) {
+          const tc = ensureTaxCfg(st.quote);
+          tc.rate_mode = 'auto';
+          const curPct = Math.round(resolveItemRebateRate(it, st.quote) * 100);
+          const nextPct = curPct === 13 ? 9 : (curPct === 9 ? 0 : 13);
+          it.rebate_rate = nextPct / 100;
+          it.params = Object.assign({}, it.params || {}, { rebate_rate: it.rebate_rate });
+          if (tc.pass_to_price) repriceQuoteLinesByMargin(st.quote.target_margin);
+          syncQuoteFreight(st.quote);
+          toast('已将「' + it.profile_name + '」退税率切换为 ' + (nextPct > 0 ? (nextPct + '%') : '不退税 (0%)'));
+          render();
+        }
+        return;
+      }
 
       // Formulas events
       const fmPick = e.target.closest('[data-fm-pick]');
@@ -2383,6 +2604,52 @@
         st.quote.pallet_per_box = Math.max(0, +e.target.value || 0);
         syncQuoteFreight(st.quote);
         render();
+        return;
+      }
+      if (id === 'qtTaxEnabled') {
+        const tc = ensureTaxCfg(st.quote);
+        tc.enabled = e.target.checked;
+        if (!tc.enabled && tc.pass_to_price) {
+          tc.pass_to_price = false;
+          repriceQuoteLinesByMargin(st.quote.target_margin);
+        }
+        syncQuoteFreight(st.quote);
+        render();
+        return;
+      }
+      if (id === 'qtTaxEnt') {
+        const tc = ensureTaxCfg(st.quote);
+        tc.enterprise_type = e.target.value === 'factory' ? 'factory' : 'trade';
+        if (tc.pass_to_price) repriceQuoteLinesByMargin(st.quote.target_margin);
+        syncQuoteFreight(st.quote);
+        render();
+        return;
+      }
+      if (id === 'qtTaxMode') {
+        const tc = ensureTaxCfg(st.quote);
+        tc.rate_mode = e.target.value || 'auto';
+        if (tc.pass_to_price) repriceQuoteLinesByMargin(st.quote.target_margin);
+        syncQuoteFreight(st.quote);
+        render();
+        return;
+      }
+      if (id === 'qtTaxVat') {
+        const tc = ensureTaxCfg(st.quote);
+        tc.vat_rate = Math.max(0.01, +e.target.value || 0.13);
+        if (tc.pass_to_price) repriceQuoteLinesByMargin(st.quote.target_margin);
+        syncQuoteFreight(st.quote);
+        render();
+        return;
+      }
+      if (id === 'qtTaxPass') {
+        const tc = ensureTaxCfg(st.quote);
+        tc.pass_to_price = e.target.checked;
+        const cnt = repriceQuoteLinesByMargin(st.quote.target_margin);
+        syncQuoteFreight(st.quote);
+        render();
+        if (cnt > 0) {
+          toast(tc.pass_to_price ? '已将出口退税收益折入对外报价单价（保持含退税毛利率不变）' : '已切换回成本加成对外报价（退税作为额外毛利）');
+        }
         return;
       }
       if (e.target.classList.contains('qt-line-qty')) {

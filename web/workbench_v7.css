@@ -1317,6 +1317,29 @@ html[data-theme="dark"] .v7-ver-link:hover{color:#7cb8ff}
 html[data-theme="dark"] .v7-upd-result{background:#22252e;border-color:#383c48}
 html[data-theme="dark"] .v7-guide-dont{color:#a1a1aa}
 
+/* ---------- 28. 快速报价出口退税核算栏与单行退税标签 ---------- */
+.qt-tax-bar{margin-top:14px;padding:10px 12px;border-radius:var(--rad-2);background:var(--panel-2);border:1px solid var(--line)}
+.qt-tax-bar.is-domestic{padding:8px 12px}
+.qt-tax-row{display:flex;align-items:center;gap:10px;flex-wrap:wrap}
+.qt-tax-check{display:inline-flex;align-items:center;gap:6px;font-size:12.5px;color:var(--ink);white-space:nowrap;cursor:pointer}
+.qt-tax-sel{height:32px;padding:0 8px;font-size:12.5px;width:auto;min-width:136px;max-width:240px}
+.qt-tax-sel-sm{height:32px;padding:0 8px;font-size:12.5px;width:auto;min-width:88px}
+.qt-rebate-chip{display:inline-flex;align-items:center;padding:1px 7px;height:20px;border-radius:999px;border:1px solid var(--line);font-size:11px;font-weight:700;cursor:pointer;font-family:inherit;white-space:nowrap;
+  transition:background-color var(--dur) var(--ease),border-color var(--dur) var(--ease),color var(--dur) var(--ease)}
+.qt-rebate-chip.has-rebate{background:var(--green-soft);border-color:var(--green);color:var(--green)}
+.qt-rebate-chip.no-rebate{background:var(--accent-soft);border-color:var(--accent);color:var(--accent)}
+.qt-rebate-chip:hover{border-color:var(--brand);color:var(--brand)}
+.qt-sum-grid-5{grid-template-columns:repeat(5,minmax(0,1fr))}
+@media (max-width:1280px){
+  .qt-sum-grid-5{grid-template-columns:repeat(3,minmax(0,1fr))}
+}
+@media (max-width:760px){
+  .qt-sum-grid-5{grid-template-columns:repeat(2,minmax(0,1fr))}
+}
+html[data-theme="dark"] .qt-tax-bar{background:#22252e;border-color:#383c48}
+html[data-theme="dark"] .qt-rebate-chip.has-rebate{background:#163022;border-color:#2c7a4b;color:#6ee7a0}
+html[data-theme="dark"] .qt-rebate-chip.no-rebate{background:#332619;border-color:#8a5a2b;color:#f7c58a}
+
 /* ---------- 16. 减弱动效全覆盖 ---------- */
 html[data-motion="reduce"] *,html[data-motion="reduce"] *::before,html[data-motion="reduce"] *::after{animation:none!important;transition:none!important}
 html[data-motion="reduce"] .v7-scroll-prog{display:none!important}

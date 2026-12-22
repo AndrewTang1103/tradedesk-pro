@@ -213,6 +213,10 @@ def test_frozen_exe_smoke() -> None:
                     time.sleep(0.5)
             expected_ver = str(json.loads((ROOT / "VERSION.json").read_text(encoding="utf-8"))["version"])
             check(ready is not None and ready.get("_version") == expected_ver, f"独立 EXE 成功启动并响应 /api/settings (v{expected_ver})")
+            with opener.open(f"{base_url}/api/health", timeout=3) as hr:
+                hd = json.loads(hr.read().decode("utf-8"))
+                check(hr.status == 200 and hd.get("ok") is True and hd.get("version") == expected_ver,
+                      f"GET /api/health 免登录健康检查返回 200 (v{expected_ver})")
             if not ready:
                 return
 
@@ -351,7 +355,9 @@ def test_frozen_exe_smoke() -> None:
 
 
 def test_icon_standards() -> None:
-    print("4. 标准桌面图标透明外角与多分辨率校验")
+    print("4. 标准桌面图标透明外角、多分辨率与 pywebview 原生壳校验")
+    import webview
+    check(webview is not None, "pywebview 原生桌面窗口依赖已就绪")
     from PIL import Image
     for rel in ("logo.ico", "web/logo.png", "assets/app_icon_1024.png"):
         fp = ROOT / rel

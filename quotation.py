@@ -1830,11 +1830,163 @@ def _handle_get(c, path: str, q: dict):
     return None
 
 
+def default_item_rebate_rate(formula_code: str, panel_kind: str = "") -> float:
+    """按板型/公式预置中国出口退税率（默认彩涂单板按取消退税 0%，夹芯/幕墙/桁架 13%）。"""
+    fc = str(formula_code or "").strip().lower()
+    pk = str(panel_kind or "").strip().lower()
+    if fc == "manual_fee":
+        return 0.0
+    if fc == "single_sheet_std" or pk == "single":
+        return 0.0
+    return 0.13
+
+
+def calc_quote_tax_rebate(
+    items: list[dict],
+    currency: str = "USD",
+    fx_rate: float = 7.1,
+    tax_cfg: dict | None = None,
+) -> dict:
+    """核算快速报价单的出口退税、不退税增值税及附加与双口径毛利。
+
+    支持：
+    - enterprise_type: 'trade'（外贸企业免退税，按进项不含税成本 × 退税率）
+                       'factory'（生产企业免抵退，按出口 FOB 货值 × 退税率）
+    - rate_mode: 'auto'（按板型智能匹配，支持单行自定义 rebate_rate）| '13' | '9' | '0'
+    - currency == 'CNY' 时视为内销含税价，自动关闭退税测算。
+    """
+    cur = str(currency or "USD").strip().upper()
+    fx = max(0.01, float(fx_rate or 7.1))
+    tc = dict(tax_cfg or {})
+    is_export = cur != "CNY"
+    enabled = bool(tc.get("enabled", True)) and is_export
+    ent = "factory" if str(tc.get("enterprise_type") or "trade").strip().lower() == "factory" else "trade"
+    vat_rate = min(0.25, max(0.01, float(tc.get("vat_rate") if tc.get("vat_rate") is not None else 0.13)))
+    surcharge_rate = min(0.30, max(0.0, float(tc.get("surcharge_rate") if tc.get("surcharge_rate") is not None else 0.12)))
+    rate_mode = str(tc.get("rate_mode") or "auto").strip().lower()
+    pass_to_price = bool(tc.get("pass_to_price", False))
+
+    items_cost_inc = 0.0
+    items_sale_cny = 0.0
+    rebate_total = 0.0
+    vat_total = 0.0
+    surcharge_total = 0.0
+    tax_diff_total = 0.0
+    out_lines = []
+
+    for it in (items or []):
+        qty = float(it.get("qty_sqm") or 0.0)
+        unit_cost = float(it.get("unit_cost_cny") or 0.0)
+        unit_fx = float(it.get("unit_price_fx") or 0.0)
+        line_cost = round(qty * unit_cost, 2)
+        line_sale = round(qty * unit_fx * fx, 2)
+        items_cost_inc += line_cost
+        items_sale_cny += line_sale
+
+        fc = str(it.get("formula_code") or "")
+        pk = str(it.get("panel_kind") or "")
+        if not enabled or fc == "manual_fee":
+            r_rate = 0.0
+        elif rate_mode == "auto":
+            if it.get("rebate_rate") not in (None, ""):
+                r_rate = max(0.0, min(0.25, float(it.get("rebate_rate") or 0.0)))
+            else:
+                r_rate = default_item_rebate_rate(fc, pk)
+        else:
+            try:
+                r_rate = max(0.0, min(0.25, float(rate_mode) / 100.0))
+            except Exception:
+                r_rate = default_item_rebate_rate(fc, pk)
+
+        line_rebate = 0.0
+        line_vat = 0.0
+        line_sur = 0.0
+        line_diff = 0.0
+        if enabled and fc != "manual_fee":
+            if r_rate > 0:
+                if ent == "factory":
+                    line_rebate = round(line_sale * r_rate, 2)
+                    line_diff = round(line_sale * max(0.0, vat_rate - r_rate), 2)
+                else:
+                    cost_ex = line_cost / (1.0 + vat_rate)
+                    line_rebate = round(cost_ex * r_rate, 2)
+                    line_diff = round(cost_ex * max(0.0, vat_rate - r_rate), 2)
+            else:
+                line_vat = round(max(0.0, (line_sale - line_cost) / (1.0 + vat_rate) * vat_rate), 2)
+                line_sur = round(line_vat * surcharge_rate, 2)
+
+        rebate_total += line_rebate
+        vat_total += line_vat
+        surcharge_total += line_sur
+        tax_diff_total += line_diff
+        line_profit_no = line_sale - line_cost - line_vat - line_sur
+        line_profit_with = line_profit_no + line_rebate
+        out_lines.append({
+            "profile_code": str(it.get("profile_code") or ""),
+            "rebate_rate": round(r_rate, 4),
+            "cost_inc_cny": line_cost,
+            "sale_cny": line_sale,
+            "rebate_cny": line_rebate,
+            "vat_cny": line_vat,
+            "surcharge_cny": line_sur,
+            "tax_diff_cny": line_diff,
+            "margin_no_rebate_pct": round((line_profit_no / line_sale * 100.0) if line_sale > 0 else 0.0, 2),
+            "margin_with_rebate_pct": round((line_profit_with / line_sale * 100.0) if line_sale > 0 else 0.0, 2),
+        })
+
+    items_cost_inc = round(items_cost_inc, 2)
+    items_sale_cny = round(items_sale_cny, 2)
+    rebate_total = round(rebate_total, 2)
+    vat_total = round(vat_total, 2)
+    surcharge_total = round(surcharge_total, 2)
+    vat_and_surcharge = round(vat_total + surcharge_total, 2)
+    tax_diff_total = round(tax_diff_total, 2)
+
+    profit_no = round(items_sale_cny - items_cost_inc - vat_and_surcharge, 2)
+    profit_with = round(profit_no + rebate_total, 2)
+    margin_no_pct = round((profit_no / items_sale_cny * 100.0) if items_sale_cny > 0 else 0.0, 2)
+    margin_with_pct = round((profit_with / items_sale_cny * 100.0) if items_sale_cny > 0 else 0.0, 2)
+    rebate_pct = round((rebate_total / items_sale_cny * 100.0) if items_sale_cny > 0 else 0.0, 2)
+
+    return {
+        "ok": True,
+        "enabled": enabled,
+        "is_export": is_export,
+        "enterprise_type": ent,
+        "vat_rate": vat_rate,
+        "surcharge_rate": surcharge_rate,
+        "rate_mode": rate_mode,
+        "pass_to_price": pass_to_price,
+        "currency": cur,
+        "fx_rate": fx,
+        "items_cost_inc_cny": items_cost_inc,
+        "items_sale_cny": items_sale_cny,
+        "rebate_total_cny": rebate_total,
+        "rebate_pct": rebate_pct,
+        "vat_total_cny": vat_total,
+        "surcharge_total_cny": surcharge_total,
+        "vat_and_surcharge_cny": vat_and_surcharge,
+        "tax_diff_cny": tax_diff_total,
+        "profit_no_rebate_cny": profit_no,
+        "margin_no_rebate_pct": margin_no_pct,
+        "profit_with_rebate_cny": profit_with,
+        "margin_with_rebate_pct": margin_with_pct,
+        "lines": out_lines,
+    }
+
+
 def _handle_post(c, path: str, b: dict, user=None):
     ensure(c)
     now = now_str()
     if path == "/api/quote/calculate":
         return calculate_item(c, b)
+    if path == "/api/quote/calc_tax":
+        return calc_quote_tax_rebate(
+            b.get("items") or [],
+            str(b.get("currency") or "USD"),
+            float(b.get("fx_rate") or 7.1),
+            b.get("tax_rebate") if isinstance(b.get("tax_rebate"), dict) else b,
+        )
     if path == "/api/quote/matrix":
         return calculate_matrix(c, b)
     if path == "/api/quote/truss/calc":
@@ -2171,6 +2323,17 @@ def _handle_post(c, path: str, b: dict, user=None):
             im["pallet_containers"] = p_cnt
             if p_cnt > 0:
                 pallet_cny = round(p_per * p_cnt, 2)
+        if isinstance(b.get("tax_rebate"), dict):
+            im["tax_rebate"] = b["tax_rebate"]
+        elif isinstance((b.get("install_meta") or {}).get("tax_rebate"), dict):
+            im["tax_rebate"] = b["install_meta"]["tax_rebate"]
+        if isinstance(im.get("tax_rebate"), dict):
+            im["tax_rebate_summary"] = calc_quote_tax_rebate(
+                b.get("items") or [],
+                str(b.get("currency") or "USD"),
+                fx,
+                im["tax_rebate"],
+            )
         install_usd = float(b.get("install_fee_usd") or 0)
         items = b.get("items") or []
         items_cny = sum(float(it.get("subtotal_cny") or 0) for it in items)

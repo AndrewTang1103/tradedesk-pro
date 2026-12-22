@@ -1,12 +1,12 @@
 {
-  "version": "7.1.0",
+  "version": "7.2.0",
   "channel": "stable",
   "build_date": "2026-12-22",
   "min_compatible_db": "7.0.0",
   "notes": [
-    "统一标准首次启动链路：企业安全登录页（首次管理员初始化 / 账号密码登录）→ 今日工作台主页 → 7 章节交互式新手引导自动弹出",
-    "新增单一来源版本与数据库迁移机制：VERSION.json、CHANGELOG.md、DEVELOPMENT.md 与 SQLite schema_migrations 版本台账",
-    "内置「版本与在线更新」中心：支持远程 release-manifest.json 检查、SHA-256 校验、离线 .zip 补丁/全量包无损升级及更新前自动数据库备份",
-    "标准化双平台发行流水线与 GitHub Actions CI/CD：自动产出 Windows x64、MacBook Apple Silicon、UpdatePatch.zip 与 release-manifest.json"
+    "升级为真正原生桌面客户端（Windows Edge WebView2 / macOS WKWebView）：告别旧版 Tkinter 服务控制台和外部浏览器壳，启动呈现深海蓝品牌闪屏后直达登录页与工作台，支持关闭缩至托盘后台守护与单实例唤醒",
+    "新增免登录本机健康检查 /api/health 与窗口唤醒接口 /api/window/show，彻底修复开启强制登录时旧控制台卡在「正在启动本地服务…」的问题",
+    "快速报价（自动报价单）正式集成出口退税与双口径毛利核算：支持外贸企业免退税与生产企业免抵退、按板型智能匹配（夹芯/幕墙/桁架 13%、彩涂单板 0%）、单行退税率点击切换、退税让利计入报价",
+    "可编辑 Excel 导出升级 Sheet 4「成本与毛利核算」：新增退税率、预计退税、不退税增值税及附加、不含退税净利与含退税综合毛利率动态公式；客户对外 Sheet 1 保持零内部成本与退税信息外泄"
   ]
 }
