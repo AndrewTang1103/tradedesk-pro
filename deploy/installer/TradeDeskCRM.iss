@@ -1,6 +1,6 @@
 ; 外贸工作台 Pro (TradeDesk CRM) · Windows 标准商业安装包编译脚本 (Inno Setup 6)
 #define MyAppName "外贸工作台 Pro"
-#define MyAppVersion "7.2.5"
+#define MyAppVersion "7.2.6"
 #define MyAppPublisher "TradeDesk Commercial Edition"
 #define MyAppExeName "外贸工作台.exe"
 

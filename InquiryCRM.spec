@@ -76,6 +76,7 @@ except Exception:
 
 # Windows 系统托盘 + 跨平台原生 WebView 窗口（Edge WebView2 / macOS WKWebView）
 if sys.platform == 'win32':
+    hiddenimports += ['pystray', 'pystray._win32', 'pystray._util', 'pystray._util.win32']
     try:
         hiddenimports += collect_submodules('pystray')
     except Exception:

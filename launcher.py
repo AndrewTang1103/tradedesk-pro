@@ -341,14 +341,59 @@ def open_ui():
 # ---------------- 系统托盘（v5.2.3）----------------
 # 用 pystray 在右下角通知区域放一个图标。没装 pystray 时，关闭控制台改为最小化到任务栏。
 def _tray_image():
+    """生成稳定的 64x64 RGBA 托盘图标；多帧 .ico 规范化为单帧避免 win32 图标句柄失败。"""
     try:
-        from PIL import Image
+        from PIL import Image, ImageDraw
+        resample = getattr(getattr(Image, "Resampling", Image), "LANCZOS", Image.BICUBIC)
         for p in (RES / "tradedesk_app.ico", BASE / "tradedesk_app.ico", RES / "logo.ico", BASE / "logo.ico", RES / "web" / "logo.png", BASE / "web" / "logo.png"):
             if p.exists():
-                return Image.open(str(p))
+                with Image.open(str(p)) as im:
+                    return im.convert("RGBA").resize((64, 64), resample)
+        # 兜底绘制品牌蓝圆角图标，确保托盘永不因缺失图片文件而创建失败
+        img = Image.new("RGBA", (64, 64), (0, 0, 0, 0))
+        d = ImageDraw.Draw(img)
+        d.rounded_rectangle((4, 4, 60, 60), radius=14, fill=(8, 72, 168, 255))
+        d.ellipse((18, 18, 46, 46), outline=(255, 255, 255, 235), width=4)
+        return img
+    except Exception:
+        return None
+
+
+def _confirm_quit_dialog() -> bool:
+    """Windows 原生置顶退出确认框：返回 True 才允许彻底退出进程。"""
+    if sys.platform != "win32":
+        return True
+    try:
+        import ctypes
+        MB_YESNO = 0x00000004
+        MB_ICONQUESTION = 0x00000020
+        MB_TOPMOST = 0x00040000
+        IDYES = 6
+        res = ctypes.windll.user32.MessageBoxW(
+            0,
+            "确定要彻底退出「外贸工作台 Pro」吗？\n\n退出后将停止本地服务、邮件同步与待办弹窗提醒。\n如只需暂时关闭界面，请点「否」保持右下角托盘后台运行。",
+            "退出确认 · 外贸工作台 Pro",
+            MB_YESNO | MB_ICONQUESTION | MB_TOPMOST,
+        )
+        return res == IDYES
+    except Exception:
+        return False
+
+
+def _bring_window_front(title: str = "外贸工作台 Pro"):
+    if sys.platform != "win32":
+        return
+    try:
+        import ctypes
+        user32 = ctypes.windll.user32
+        hwnd = user32.FindWindowW(None, title)
+        if hwnd:
+            SW_RESTORE = 9
+            user32.ShowWindow(hwnd, SW_RESTORE)
+            user32.BringWindowToTop(hwnd)
+            user32.SetForegroundWindow(hwnd)
     except Exception:
         pass
-    return None
 
 
 def make_tray(on_open, on_show_panel, on_quit, on_sync=None, on_test_notify=None, second_label="显示控制台"):
@@ -362,17 +407,42 @@ def make_tray(on_open, on_show_panel, on_quit, on_sync=None, on_test_notify=None
     img = _tray_image()
     if img is None:
         return None, "找不到图标文件或没有安装 Pillow"
-    items = [pystray.MenuItem("打开外贸工作台", lambda *_: on_open(), default=True)]
+    items = [pystray.MenuItem("打开外贸工作台 Pro", lambda *_: on_open(), default=True)]
     if on_show_panel:
         items.append(pystray.MenuItem(second_label, lambda *_: on_show_panel()))
     if on_sync:
         items.append(pystray.MenuItem("立即同步邮箱", lambda *_: on_sync()))
     if on_test_notify:
         items.append(pystray.MenuItem("发送测试提醒弹窗", lambda *_: on_test_notify()))
-    items += [pystray.Menu.SEPARATOR, pystray.MenuItem("退出并停止服务", lambda *_: on_quit())]
+    items += [pystray.Menu.SEPARATOR, pystray.MenuItem("退出外贸工作台 Pro", lambda *_: on_quit())]
     try:
-        icon = pystray.Icon("tradedesk", img, "外贸工作台（后台运行与提醒中）", pystray.Menu(*items))
-        threading.Thread(target=icon.run, daemon=True).start()
+        ready = threading.Event()
+        err_box = {"err": None}
+        icon = pystray.Icon("tradedesk", img, "外贸工作台 Pro（后台运行与提醒中）", pystray.Menu(*items))
+
+        def _setup(ic):
+            try:
+                ic.visible = True
+            except Exception:
+                pass
+            ready.set()
+
+        def _runner():
+            try:
+                icon.run(setup=_setup)
+            except Exception as e:
+                err_box["err"] = str(e)
+                try:
+                    with open(_logfile, "a", encoding="utf-8", errors="replace") as f:
+                        f.write("tray.run 失败: %s\n" % traceback.format_exc())
+                except Exception:
+                    pass
+                ready.set()
+
+        threading.Thread(target=_runner, daemon=True, name="td-tray").start()
+        ready.wait(timeout=2.5)
+        if err_box["err"]:
+            return None, "托盘运行失败（%s）" % err_box["err"]
         try:
             notifier.register_tray_notifier(lambda body, title: icon.notify(body, title))
         except Exception:
@@ -743,7 +813,7 @@ def run_desktop_app():
         pass
 
     wv_storage = _webview_storage_dir()
-    state = {"quitting": False, "tray": None, "told": False, "win": None}
+    state = {"quitting": False, "confirming": False, "tray": None, "told": False, "win": None}
 
     splash_html = _build_splash_html(PORT, _own_version())
     win = webview.create_window(
@@ -764,10 +834,23 @@ def run_desktop_app():
         try:
             w.show()
             w.restore()
+            _bring_window_front("外贸工作台 Pro")
         except Exception:
             pass
 
-    def quit_all():
+    def quit_all(confirm: bool = True):
+        if state.get("quitting"):
+            return
+        if confirm:
+            if state.get("confirming"):
+                return
+            state["confirming"] = True
+            try:
+                ok = _confirm_quit_dialog()
+            finally:
+                state["confirming"] = False
+            if not ok:
+                return
         state["quitting"] = True
         try:
             if state["tray"]:
@@ -781,25 +864,53 @@ def run_desktop_app():
             pass
         os._exit(0)
 
+    def _ensure_tray():
+        if state["tray"] is not None or sys.platform == "darwin":
+            return state["tray"]
+        ic, why = make_tray(
+            show_main_window,
+            lambda: _open_folder(BASE / "data"),
+            lambda: threading.Thread(target=lambda: quit_all(confirm=True), daemon=True).start(),
+            on_sync=_tray_sync_bg,
+            on_test_notify=_tray_test_bg,
+            second_label="打开数据目录",
+        )
+        state["tray"] = ic
+        if why:
+            print("托盘不可用：%s" % why, file=sys.stderr)
+        return ic
+
+    def _hide_to_tray():
+        if state["quitting"]:
+            return
+        w = state.get("win")
+        if w is None:
+            return
+        try:
+            w.hide()
+        except Exception:
+            try:
+                w.minimize()
+            except Exception:
+                pass
+        if state["tray"] is not None and not state["told"]:
+            state["told"] = True
+            try:
+                state["tray"].notify(
+                    "外贸工作台 Pro 已最小化到右下角托盘继续后台运行；右键托盘图标可打开或退出。",
+                    "后台守护中",
+                )
+            except Exception:
+                pass
+
     def _on_closing():
         if state["quitting"]:
             return True
-        if state["tray"] is not None:
-            try:
-                win.hide()
-                if not state["told"]:
-                    state["told"] = True
-                    try:
-                        state["tray"].notify(
-                            "外贸工作台 Pro 已缩至右下角托盘继续后台运行，新邮件与待办将弹窗提醒。",
-                            "后台守护中",
-                        )
-                    except Exception:
-                        pass
-                return False
-            except Exception:
-                return True
-        return True
+        if sys.platform != "darwin":
+            _ensure_tray()
+        # 延迟 20ms 在 FormClosing 返回 False（取消关闭）之后再安全隐藏窗口，避免 WinForms 竞态
+        threading.Timer(0.02, _hide_to_tray).start()
+        return False
 
     def _mark_desktop_mode():
         try:
@@ -818,17 +929,7 @@ def run_desktop_app():
 
     app.register_window_show(show_main_window)
 
-    icon, why = make_tray(
-        show_main_window,
-        lambda: _open_folder(BASE / "data"),
-        quit_all,
-        on_sync=_tray_sync_bg,
-        on_test_notify=_tray_test_bg,
-        second_label="打开数据目录",
-    )
-    state["tray"] = icon
-    if why:
-        print("托盘不可用：%s" % why, file=sys.stderr)
+    _ensure_tray()
 
     def _wait_and_navigate():
         import time

@@ -5971,7 +5971,9 @@ async function showMergePreview(sourceId, sourceName, keepId) {
   const conf = (p.conflicts || []).map(c =>
     '<div class="mv-line">' + esc(c.field) + '：' +
       (c.fill ? '<span class="hint">用被并入方的值补上空字段</span>'
-        : '保留「' + esc(cut(c.keep, 24)) + '」，丢弃「' + esc(cut(c.merge, 24)) + '」') +
+        : c.preserve_contact
+          ? '主值保留「' + esc(cut(c.keep, 24)) + '」，「' + esc(cut(c.merge, 24)) + '」将自动并入多联系人列表（不丢失）'
+          : '保留「' + esc(cut(c.keep, 24)) + '」，原「' + esc(cut(c.merge, 24)) + '」留存于合并审计记录') +
     '</div>').join('');
   document.querySelector('#mergePickerMask .picker').innerHTML =
     '<div class="picker-head"><h2>确认合并</h2>' +
@@ -6696,7 +6698,7 @@ async function ctxOpenLocal(kind, id) {
      3) 超过 5 条必须手打「删除」两个字
      4) 全部走软删除，回收站一键恢复
    ============================================================ */
-async function custArchive(ids, reason, reassign) {
+async function custArchive(ids, reason, reassign, onDone) {
   ids = (ids || []).map(Number).filter(Boolean);
   if (!ids.length) return toast('没有选中客户', true);
   let p;
@@ -6757,6 +6759,7 @@ async function custArchive(ids, reason, reassign) {
       if (!r.ok) { toast(r.message || '归档失败', true); go.disabled = false; go.textContent = '确认归档'; return; }
       closePickerMask();
       toast(r.message || '已归档');
+      if (typeof onDone === 'function') onDone(r);
       await loadCustomers();
       if (typeof loadPipeline === 'function') loadPipeline();
       if (typeof loadTrashCount === 'function') loadTrashCount();

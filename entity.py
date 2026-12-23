@@ -351,6 +351,7 @@ def merge_customers(c, a_id: int, b_id: int, decision: str = "confirmed",
         decision = "manual"
     else:
         winner, loser = _survivorship(c, a_id, b_id)
+    winner_row = dict(c.execute("SELECT * FROM customers WHERE id=?", (winner,)).fetchone())
     loser_row = dict(c.execute("SELECT * FROM customers WHERE id=?", (loser,)).fetchone())
     # 先按保留方现有字段重建别名（rebuild_aliases 会清空后重建），
     # 再把被并入方的别名补进来——顺序反了会把刚写入的别名一起删掉。
@@ -379,8 +380,7 @@ def merge_customers(c, a_id: int, b_id: int, decision: str = "confirmed",
                   ("\n".join(names[-20:]), winner))
     except Exception:
         pass
-    tables = ("inquiries", "follow_ups", "todos", "contracts", "finance",
-              "activities", "projects")
+    tables = tuple(t for t, _ in MERGE_TABLES)
     moved = {}
     for table in tables:
         try:
@@ -395,10 +395,92 @@ def merge_customers(c, a_id: int, b_id: int, decision: str = "confirmed",
                           (winner, loser))
         except Exception:
             pass
-    for k in ("email", "phone", "website", "country", "contact_person", "notes"):
-        if not (a if winner == a_id else b)[k] and loser_row.get(k):
+    # 多联系人无损保留：把主/次档案联系人及已有 customer_contacts 合并至保留方
+    moved_contacts, created_contacts = [], []
+    try:
+        import cust_intake
+        cust_intake.ensure(c)
+
+        def _upsert_contact(cid, name, email, phone, position, source):
+            nm = (name or "").strip()
+            em = (email or "").strip().lower()
+            ph = (phone or "").strip()
+            pos = (position or "").strip()
+            if not nm and not em:
+                return None
+            ex = None
+            if em:
+                ex = c.execute(
+                    "SELECT id,name,phone,position FROM customer_contacts WHERE customer_id=? AND lower(email)=?",
+                    (cid, em),
+                ).fetchone()
+            elif nm:
+                ex = c.execute(
+                    "SELECT id,name,phone,position FROM customer_contacts WHERE customer_id=? AND email='' AND lower(name)=?",
+                    (cid, nm.lower()),
+                ).fetchone()
+            if ex:
+                if nm and not (ex["name"] or "").strip():
+                    c.execute("UPDATE customer_contacts SET name=? WHERE id=?", (nm, ex["id"]))
+                if ph and not (ex["phone"] or "").strip():
+                    c.execute("UPDATE customer_contacts SET phone=? WHERE id=?", (ph, ex["id"]))
+                if pos and not (ex["position"] or "").strip():
+                    c.execute("UPDATE customer_contacts SET position=? WHERE id=?", (pos, ex["id"]))
+                return None
+            cur_cc = c.execute(
+                "INSERT INTO customer_contacts(customer_id,name,email,phone,position,source,created_at) "
+                "VALUES(?,?,?,?,?,?,?)",
+                (cid, nm, em, ph, pos, source, now_str()),
+            )
+            return cur_cc.lastrowid
+
+        w_cc = _upsert_contact(
+            winner, winner_row.get("contact_person"), winner_row.get("email"),
+            winner_row.get("phone") or winner_row.get("mobile"),
+            winner_row.get("position"), "primary",
+        )
+        if w_cc:
+            created_contacts.append(w_cc)
+        l_cc = _upsert_contact(
+            winner, loser_row.get("contact_person"), loser_row.get("email"),
+            loser_row.get("phone") or loser_row.get("mobile"),
+            loser_row.get("position"), "merged_contact",
+        )
+        if l_cc:
+            created_contacts.append(l_cc)
+
+        for lc in c.execute("SELECT * FROM customer_contacts WHERE customer_id=?", (loser,)).fetchall():
+            em = (lc["email"] or "").strip().lower()
+            ex = c.execute(
+                "SELECT id,name,phone,position,mails_in,mails_out FROM customer_contacts "
+                "WHERE customer_id=? AND lower(email)=?",
+                (winner, em),
+            ).fetchone() if em else None
+            if ex:
+                c.execute(
+                    "UPDATE customer_contacts SET mails_in=?,mails_out=?,name=COALESCE(NULLIF(name,''),?),"
+                    "phone=COALESCE(NULLIF(phone,''),?),position=COALESCE(NULLIF(position,''),?) WHERE id=?",
+                    ((ex["mails_in"] or 0) + (lc["mails_in"] or 0),
+                     (ex["mails_out"] or 0) + (lc["mails_out"] or 0),
+                     lc["name"] or "", lc["phone"] or "", lc["position"] or "", ex["id"]),
+                )
+            else:
+                c.execute("UPDATE customer_contacts SET customer_id=? WHERE id=?", (winner, lc["id"]))
+                moved_contacts.append(lc["id"])
+    except Exception:
+        pass
+
+    for k in ("email", "phone", "website", "country", "contact_person", "mobile", "position"):
+        if not (winner_row.get(k) or "").strip() and (loser_row.get(k) or "").strip():
             c.execute("UPDATE customers SET %s=? WHERE id=?" % k,
                       (loser_row[k], winner))
+    w_notes = (winner_row.get("notes") or "").strip()
+    l_notes = (loser_row.get("notes") or "").strip()
+    if l_notes and l_notes not in w_notes:
+        merged_notes = ("%s\n[合并自 %s] %s" % (w_notes, loser_row["company_name"], l_notes)).strip()
+        c.execute("UPDATE customers SET notes=? WHERE id=?", (merged_notes, winner))
+    elif not w_notes and l_notes:
+        c.execute("UPDATE customers SET notes=? WHERE id=?", (l_notes, winner))
     c.execute("UPDATE customers SET status='merged',merged_into=? WHERE id=?",
               (winner, loser))
     c.execute("UPDATE customers SET inquiry_count=(SELECT COUNT(*) FROM inquiries "
@@ -406,27 +488,33 @@ def merge_customers(c, a_id: int, b_id: int, decision: str = "confirmed",
     evidence = {"winner": winner, "loser": loser, "decision": decision,
                 "survivorship": ("人工指定保留 #%d" % winner) if decision == "manual"
                 else "询盘数>跟进数>字段完整度>最早创建",
-                "reason": reason[:200], "moved": moved}
-    c.execute("INSERT INTO entity_merge_log(winner_id,loser_id,decision,"
+                "reason": reason[:200], "moved": moved,
+                "moved_contacts": moved_contacts, "created_contacts": created_contacts}
+    log_cur = c.execute("INSERT INTO entity_merge_log(winner_id,loser_id,decision,"
               "evidence_json,loser_snapshot,operator,created_at) VALUES(?,?,?,?,?,?,?)",
               (winner, loser, decision, json.dumps(evidence, ensure_ascii=False),
                json.dumps(loser_row, ensure_ascii=False, default=str), "user", now_str()))
+    log_id = log_cur.lastrowid
     try:                                   # v5.0：分类与自定义字段跟着带过去
         import workspace
         workspace.copy_customer_values(c, loser, winner)
     except Exception:
         pass
     add_activity(c, winner, "merge", "customer", loser,
-                 "合并客户档案", "已将「%s」并入本档案，别名与关联记录已保留" %
+                 "合并客户档案", "已将「%s」并入本档案，别名、联系人与关联记录已保留" %
                  loser_row["company_name"])
-    return {"ok": True, "winner": winner, "loser": loser,
-            "message": "已合并：保留 #%d，#%d 标记为 merged（可在合并记录中撤销）" %
+    return {"ok": True, "winner": winner, "loser": loser, "log_id": log_id,
+            "message": "已合并：保留 #%d，#%d 标记为 merged（双方联系人已保留，可在合并记录中撤销）" %
                        (winner, loser)}
 
 
 MERGE_TABLES = (("inquiries", "询盘"), ("follow_ups", "跟进记录"),
-                ("todos", "待办"), ("contracts", "合同"), ("finance", "财务记录"),
-                ("activities", "时间线"), ("projects", "项目"), ("documents", "文档"))
+                ("todos", "待办"), ("contracts", "合同"), ("pay_contracts", "收款合同"),
+                ("finance", "财务记录"), ("activities", "时间线"), ("projects", "项目"),
+                ("documents", "文档"), ("quotations", "报价单"), ("ship_tracks", "海运船期"),
+                ("ship_uploads", "提单原件"), ("customer_visits", "拜访记录"),
+                ("deals", "商机项目"), ("samples", "寄样记录"), ("file_index", "归档文件"),
+                ("ws_notes", "工作台备注"), ("pool_logs", "公海流转"))
 
 
 def merge_preview(c, keep_id: int, merge_id: int) -> dict:
@@ -453,7 +541,10 @@ def merge_preview(c, keep_id: int, merge_id: int) -> dict:
         kv = (keep[k] or "").strip() if keep[k] is not None else ""
         mv = (merge[k] or "").strip() if merge[k] is not None else ""
         if mv and kv and kv != mv:
-            conflicts.append({"field": label, "keep": kv, "merge": mv})
+            item = {"field": label, "keep": kv, "merge": mv}
+            if k in ("contact_person", "email", "phone", "mobile"):
+                item["preserve_contact"] = True
+            conflicts.append(item)
         elif mv and not kv:
             conflicts.append({"field": label, "keep": "", "merge": mv, "fill": True})
     return {"ok": True, "keep": {"id": keep_id, "name": keep["company_name"]},
@@ -557,6 +648,18 @@ def undo_merge(c, log_id: int) -> dict:
             restored += len(ids)
         except Exception:
             pass
+    # 回迁联系人并清理合并产生的临时联系人记录
+    for cc_id in (ev.get("moved_contacts") or []):
+        try:
+            c.execute("UPDATE customer_contacts SET customer_id=? WHERE id=?", (loser, int(cc_id)))
+            restored += 1
+        except Exception:
+            pass
+    for cc_id in (ev.get("created_contacts") or []):
+        try:
+            c.execute("DELETE FROM customer_contacts WHERE id=? AND source='merged_contact'", (int(cc_id),))
+        except Exception:
+            pass
     c.execute("DELETE FROM entity_aliases WHERE entity_type='customer' "
               "AND entity_id=? AND (source LIKE '%+merged' OR source='merged_company')",
               (winner,))
@@ -572,6 +675,8 @@ def undo_merge(c, log_id: int) -> dict:
     except Exception:
         pass
     c.execute("UPDATE customers SET status='active',merged_into=NULL WHERE id=?", (loser,))
+    c.execute("UPDATE customers SET inquiry_count=(SELECT COUNT(*) FROM inquiries "
+              "WHERE customer_id=?) WHERE id=?", (winner, winner))
     c.execute("UPDATE entity_merge_log SET undone=1,undo_at=? WHERE id=?",
               (now_str(), log_id))
     add_activity(c, loser, "merge", "customer", winner,

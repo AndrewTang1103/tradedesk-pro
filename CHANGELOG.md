@@ -2,6 +2,19 @@
 
 本项目遵循 [语义化版本 SemVer 2.0.0](https://semver.org/lang/zh-CN/)：`MAJOR.MINOR.PATCH`。
 
+## [7.2.6] - 2026-12-22
+
+### 新增与体验优化
+- **3D 地球高清渲染与智能防堆叠 (`web/earth.js`)**：
+  - 启用 `useBrowserRecommendedResolution: false`、`resolutionScale`（最高 2x HiDPI）、`FXAA` 抗锯齿与更低 `maximumScreenSpaceError = 1.35`，默认底图升级为高清卫星图 + 边界地名注记，联网受限自动回退至高德 2x 高清中文地图 / 离线地形并记住用户选择。
+  - 起运港标签固定在圆点下方、客户标签固定在右侧并按港口聚合、在途船按 `0.45°` 坐标桶聚合（过滤手机号/邮箱等噪音船名），彻底解决多票货物与起运港文字叠压问题；点击聚合气泡可在右侧一键逐票核对、重新识别或删除。
+- **客户重复合并（多联系人无损保留）与显性删除渠道 (`entity.py`, `cust_clean.py`, `app.py`, `web/crm_cards.js`, `web/app.js`)**：
+  - `entity.merge_customers()` 扩充至全部 18 张业务表（含 `quotations`、`deals`、`customer_visits`、`ship_tracks`、`ship_uploads`、`pay_contracts`、`samples`、`file_index` 等），合并时将双方主/次联系人自动沉淀至 `customer_contacts` 并保留备注，返回 `log_id` 支持一键无损撤销。
+  - 客户 360 卡片视图与详情抽屉顶部新增「合并 / 删除」直达按钮；多联系人卡片前置展示于抽屉「1. 概览」；合并预览准确提示「双方联系人均保留至多联系人列表」。
+- **Windows 关闭窗口常驻系统托盘与退出二次确认 (`launcher.py`, `InquiryCRM.spec`)**：
+  - `_tray_image()` 规范化为 64×64 RGBA 图标并提供品牌蓝兜底图，`make_tray()` 等待 `setup` 就绪并记录异常；`InquiryCRM.spec` 显式补齐 `pystray._win32` 等隐藏导入。
+  - `_on_closing()` 改为返回 `False` 后延迟 20ms 异步隐藏窗口避免 WinForms 竞态，首次最小化弹气泡提示；托盘恢复窗口追加 Win32 置顶唤起；点击托盘「退出外贸工作台 Pro」弹出原生置顶确认框，未点「是」绝不停止后台服务。
+
 ## [7.2.5] - 2026-12-22
 
 ### 修复与识别增强

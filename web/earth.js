@@ -5,9 +5,10 @@
    底图默认用 Cesium 自带的 Natural Earth（离线可用），联网时可切到卫星图。 */
 (function () {
   const $id = (x) => document.getElementById(x);
-  const E = { viewer: null, data: null, loading: null, layer: 'ne', ents: {}, sel: null, pending: 0, focus: 0 };
   const LS = { get(k, d) { try { const v = localStorage.getItem(k); return v == null ? d : v; } catch (e) { return d; } },
     set(k, v) { try { localStorage.setItem(k, v); } catch (e) { /* 无痕模式 */ } } };
+  const _savedLayer = LS.get('td_earth_layer', 'sat');
+  const E = { viewer: null, data: null, loading: null, layer: ['sat', 'amap', 'ne'].includes(_savedLayer) ? _savedLayer : 'sat', ents: {}, sel: null, pending: 0, focus: 0, fallbackWarned: {} };
   E.filter = LS.get('td_trk_filter', 'all');                 // 地图和列表：all 全部 / sailing 只看在途
   const folded = () => { try { return JSON.parse(LS.get('td_trk_fold', '{}')) || {}; } catch (e) { return {}; } };
   const shown = () => (E.data.ships || []).filter((s) => E.filter === 'all' || s.status !== 'arrived');
@@ -90,9 +91,13 @@
       baseLayer: false, baseLayerPicker: false, geocoder: false, homeButton: false, sceneModePicker: false,
       navigationHelpButton: false, animation: false, timeline: false, fullscreenButton: false, infoBox: false,
       selectionIndicator: false, terrainProvider: new C.EllipsoidTerrainProvider(), requestRenderMode: true,
-      maximumRenderTimeChange: Infinity
+      maximumRenderTimeChange: Infinity, useBrowserRecommendedResolution: false
     });
     E.viewer = v;
+    v.resolutionScale = Math.min(window.devicePixelRatio || 1, 2);
+    if (v.scene.postProcessStages && v.scene.postProcessStages.fxaa) v.scene.postProcessStages.fxaa.enabled = true;
+    v.scene.globe.maximumScreenSpaceError = 1.35;
+    v.scene.globe.tileCacheSize = 200;
     v.scene.globe.enableLighting = false;
     v.scene.globe.baseColor = C.Color.fromCssColorString('#0b1a2b');
     v.scene.backgroundColor = C.Color.fromCssColorString('#05070b');
@@ -107,26 +112,99 @@
     }, C.ScreenSpaceEventType.LEFT_CLICK);
   }
 
-  async function setLayer(kind) {
+  function _bindLayerFallback(provider, currentKind, nextKind, msg) {
+    let errs = 0, switched = false;
+    provider.errorEvent.addEventListener(() => {
+      if (switched || E.layer !== currentKind || !E.viewer || E.viewer.isDestroyed()) return;
+      errs += 1;
+      if (errs >= 6) {
+        switched = true;
+        if (!E.fallbackWarned[currentKind]) {
+          E.fallbackWarned[currentKind] = true;
+          toast(msg, false);
+        }
+        setLayer(nextKind, true);
+      }
+    });
+  }
+
+  async function setLayer(kind, isFallback) {
     const C = window.Cesium, v = E.viewer; if (!v) return;
+    if (!['sat', 'amap', 'ne'].includes(kind)) kind = 'sat';
     E.layer = kind;
+    if (!isFallback) LS.set('td_earth_layer', kind);
     v.imageryLayers.removeAll();
     try {
       if (kind === 'sat') {
-        v.imageryLayers.addImageryProvider(new C.UrlTemplateImageryProvider({
+        const sat = new C.UrlTemplateImageryProvider({
           url: 'https://server.arcgisonline.com/ArcGIS/rest/services/World_Imagery/MapServer/tile/{z}/{y}/{x}',
-          maximumLevel: 17, credit: 'Esri, Maxar, Earthstar Geographics' }));
+          maximumLevel: 18, credit: 'Esri, Maxar, Earthstar Geographics'
+        });
+        _bindLayerFallback(sat, 'sat', 'amap', '卫星底图连接受限，已自动切换为高清中文地图');
+        v.imageryLayers.addImageryProvider(sat);
+        const ref = new C.UrlTemplateImageryProvider({
+          url: 'https://server.arcgisonline.com/ArcGIS/rest/services/Reference/World_Boundaries_and_Places/MapServer/tile/{z}/{y}/{x}',
+          maximumLevel: 18, credit: 'Esri Boundaries & Places'
+        });
+        const refLayer = v.imageryLayers.addImageryProvider(ref);
+        refLayer.alpha = 0.85;
       } else if (kind === 'amap') {
-        v.imageryLayers.addImageryProvider(new C.UrlTemplateImageryProvider({
-          url: 'https://webrd0{s}.is.autonavi.com/appmaptile?lang=zh_cn&size=1&scale=1&style=8&x={x}&y={y}&z={z}',
-          subdomains: ['1', '2', '3', '4'], maximumLevel: 18, credit: '高德地图' }));
+        const amap = new C.UrlTemplateImageryProvider({
+          url: 'https://webrd0{s}.is.autonavi.com/appmaptile?lang=zh_cn&size=1&scale=2&style=8&x={x}&y={y}&z={z}',
+          subdomains: ['1', '2', '3', '4'], maximumLevel: 18, tileWidth: 512, tileHeight: 512, credit: '高德地图'
+        });
+        _bindLayerFallback(amap, 'amap', 'ne', '在线地图连接受限，已自动切换为离线地形');
+        v.imageryLayers.addImageryProvider(amap);
       } else {
         const ne = await C.TileMapServiceImageryProvider.fromUrl(C.buildModuleUrl('Assets/Textures/NaturalEarthII'));
         v.imageryLayers.addImageryProvider(ne);
       }
-    } catch (e) { toast('底图载入失败：' + (e.message || e), true); }
+    } catch (e) {
+      if (kind !== 'ne') return setLayer(kind === 'sat' ? 'amap' : 'ne', true);
+      toast('底图载入失败：' + (e.message || e), true);
+    }
     v.scene.requestRender();
     document.querySelectorAll('[data-elayer]').forEach((b) => b.classList.toggle('on', b.dataset.elayer === kind));
+  }
+
+  function _cleanShipName(s) {
+    let raw = String(s.vessel || '').trim();
+    if (!raw || /\b(MOBILE|PHONE|TEL|FAX|EMAIL|E-?MAIL)\b/i.test(raw) || /\+\s*\d{6,}/.test(raw)) {
+      return String(s.bl_no || '待核对提单').trim().slice(0, 18);
+    }
+    let name = raw.length > 18 ? raw.slice(0, 17) + '…' : raw;
+    const voy = String(s.voyage || '').trim().slice(0, 8);
+    if (voy && !/^\d{8,}$/.test(voy) && !name.toUpperCase().includes(voy.toUpperCase())) {
+      name += ' ' + voy;
+    }
+    return name;
+  }
+
+  function shortShipLabel(s) {
+    const arrived = s.status === 'arrived';
+    const dest = String(s.dest || '').slice(0, 6);
+    const name = _cleanShipName(s);
+    const tail = arrived
+      ? ('已到' + dest)
+      : s.late
+        ? '待确认到港'
+        : s.eta
+          ? (String(s.eta).slice(5) + ' 到' + dest)
+          : ('待补开船日 → ' + dest);
+    const full = name + ' · ' + tail;
+    return full.length > 28 ? full.slice(0, 27) + '…' : full;
+  }
+
+  function _bucketByDeg(items, getLatLng, step) {
+    const buckets = new Map();
+    items.forEach((it) => {
+      const [lat, lng] = getLatLng(it);
+      if (lat == null || lng == null || Number.isNaN(lat) || Number.isNaN(lng)) return;
+      const key = Math.round(lat / step) + ',' + Math.round(lng / step);
+      if (!buckets.has(key)) buckets.set(key, []);
+      buckets.get(key).push(it);
+    });
+    return Array.from(buckets.values());
   }
 
   function draw() {
@@ -134,47 +212,193 @@
     v.entities.removeAll();
     const col = (s) => C.Color.fromCssColorString(s);
     const flat = (pts) => C.Cartesian3.fromDegreesArray([].concat(...pts.map((p) => [p[1], p[0]])));
-    // 起运港
-    v.entities.add({ position: C.Cartesian3.fromDegrees(d.origin.lng, d.origin.lat),
+    const fontMain = '600 12px "TD Inter","TD Sans SC","PingFang SC","Microsoft YaHei",sans-serif';
+
+    // 起运港：标签固定在圆点下方，绝不与上方在途船标签重叠
+    v.entities.add({
+      position: C.Cartesian3.fromDegrees(d.origin.lng, d.origin.lat),
       point: { pixelSize: 11, color: col('#ffffff'), outlineColor: col('#0071e3'), outlineWidth: 3 },
-      label: { text: '起运 · ' + d.origin.name, font: '600 13px "PingFang SC","Microsoft YaHei",sans-serif', fillColor: col('#ffffff'),
-        showBackground: true, backgroundColor: col('rgba(0,0,0,.6)'), pixelOffset: new C.Cartesian2(0, -18) },
-      tdInfo: { kind: 'origin' } });
-    // 航线（有合同的客户目的港）
-    d.routes.forEach((r) => v.entities.add({ polyline: { positions: flat(r.points), width: 1.6,
-      material: new C.PolylineDashMaterialProperty({ color: col('rgba(120,180,255,.75)'), dashLength: 14 }) },
-      tdInfo: { kind: 'route', r } }));
-    // 客户
-    const maxT = Math.max(1, ...d.customers.map((c) => c.total || 0));
-    d.customers.forEach((c) => {
-      const size = c.total ? 8 + 14 * Math.sqrt(c.total / maxT) : 6;
-      const color = !c.contracts ? '#a1a1a6' : c.outstanding > 0.5 ? '#ff9f5a' : '#30d158';
-      v.entities.add({ position: C.Cartesian3.fromDegrees(c.lng, c.lat),
-        point: { pixelSize: size, color: col(color).withAlpha(.92), outlineColor: col('#ffffff'), outlineWidth: 1.2 },
-        label: c.contracts ? { text: c.name.length > 22 ? c.name.slice(0, 21) + '…' : c.name, font: '12px "PingFang SC","Microsoft YaHei",sans-serif',
-          fillColor: col('#ffffff'), showBackground: true, backgroundColor: col('rgba(0,0,0,.5)'),
-          pixelOffset: new C.Cartesian2(0, -size / 2 - 12), distanceDisplayCondition: new C.DistanceDisplayCondition(0, 2.6e7) } : undefined,
-        tdInfo: { kind: 'customer', c } });
+      label: {
+        text: '起运 · ' + d.origin.name,
+        font: '600 12px "TD Inter","TD Sans SC","PingFang SC","Microsoft YaHei",sans-serif',
+        fillColor: col('#ffffff'),
+        showBackground: true,
+        backgroundColor: col('rgba(15,23,42,.88)'),
+        backgroundPadding: new C.Cartesian2(8, 5),
+        horizontalOrigin: C.HorizontalOrigin.CENTER,
+        verticalOrigin: C.VerticalOrigin.TOP,
+        pixelOffset: new C.Cartesian2(0, 14),
+        eyeOffset: new C.Cartesian3(0, 0, -2000),
+        disableDepthTestDistance: Number.POSITIVE_INFINITY
+      },
+      tdInfo: { kind: 'origin' }
     });
-    // 在途货（v5.9 提单跟踪）：AIS 实际航迹（青色实线）→ 推算已走（橙色实线）→ 没走的（橙色虚线）→ 船
-    shown().forEach((s) => {
+
+    // 航线（有合同的客户目的港）
+    d.routes.forEach((r) => v.entities.add({
+      polyline: {
+        positions: flat(r.points), width: 1.5,
+        material: new C.PolylineDashMaterialProperty({ color: col('rgba(120,180,255,.65)'), dashLength: 14 })
+      },
+      tdInfo: { kind: 'route', r }
+    }));
+
+    // 客户：同港/同国自动聚合，标签固定在右侧，与上方船标和下方起运港错开
+    const maxT = Math.max(1, ...d.customers.map((c) => c.total || 0));
+    _bucketByDeg(d.customers, (c) => [c.lat, c.lng], 0.25).forEach((grp) => {
+      const sorted = grp.slice().sort((a, b) => (b.contracts ? 1 : 0) - (a.contracts ? 1 : 0) || (b.total || 0) - (a.total || 0));
+      const rep = sorted[0];
+      const anyContract = sorted.some((x) => x.contracts);
+      const anyOwe = sorted.some((x) => x.outstanding > 0.5);
+      const total = sorted.reduce((acc, x) => acc + (x.total || 0), 0);
+      const size = total ? Math.min(22, 8 + 13 * Math.sqrt(total / maxT)) : (grp.length > 1 ? 8 : 6);
+      const color = !anyContract ? '#a1a1a6' : anyOwe ? '#ff9f5a' : '#30d158';
+      if (grp.length === 1) {
+        const c = rep;
+        const shortName = c.name.length > 18 ? c.name.slice(0, 17) + '…' : c.name;
+        v.entities.add({
+          position: C.Cartesian3.fromDegrees(c.lng, c.lat),
+          point: { pixelSize: size, color: col(color).withAlpha(.92), outlineColor: col('#ffffff'), outlineWidth: 1.4 },
+          label: c.contracts ? {
+            text: shortName, font: '500 11.5px "TD Inter","TD Sans SC","PingFang SC","Microsoft YaHei",sans-serif',
+            fillColor: col('#ffffff'), showBackground: true, backgroundColor: col('rgba(15,23,42,.78)'),
+            backgroundPadding: new C.Cartesian2(6, 4),
+            horizontalOrigin: C.HorizontalOrigin.LEFT, verticalOrigin: C.VerticalOrigin.CENTER,
+            pixelOffset: new C.Cartesian2(Math.round(size / 2) + 8, 0),
+            distanceDisplayCondition: new C.DistanceDisplayCondition(0, 1.6e7),
+            scaleByDistance: new C.NearFarScalar(1.5e6, 1.0, 1.6e7, 0.85),
+            disableDepthTestDistance: Number.POSITIVE_INFINITY
+          } : undefined,
+          tdInfo: { kind: 'customer', c }
+        });
+      } else {
+        const place = rep.port_cn || rep.country || '港口';
+        v.entities.add({
+          position: C.Cartesian3.fromDegrees(rep.lng, rep.lat),
+          point: { pixelSize: size + 2, color: col(color).withAlpha(.95), outlineColor: col('#ffffff'), outlineWidth: 2 },
+          label: {
+            text: place + ' · ' + grp.length + ' 家客户',
+            font: fontMain, fillColor: col('#ffffff'), showBackground: true,
+            backgroundColor: col('rgba(15,23,42,.86)'), backgroundPadding: new C.Cartesian2(7, 4),
+            horizontalOrigin: C.HorizontalOrigin.LEFT, verticalOrigin: C.VerticalOrigin.CENTER,
+            pixelOffset: new C.Cartesian2(Math.round(size / 2) + 9, 0),
+            distanceDisplayCondition: new C.DistanceDisplayCondition(0, 2.4e7),
+            disableDepthTestDistance: Number.POSITIVE_INFINITY
+          },
+          tdInfo: { kind: 'customer_cluster', items: sorted, place }
+        });
+      }
+    });
+
+    // 在途货（v5.9 提单跟踪）：先画全部航线，再按坐标桶聚合防文字堆叠
+    const visibleShips = shown();
+    visibleShips.forEach((s) => {
       const arrived = s.status === 'arrived', hot = s.id === E.focus;
       const tone = arrived ? '#30d158' : s.late ? '#ff6961' : '#ffb340';
-      if (s.track && s.track.length > 1) v.entities.add({ polyline: { positions: flat(s.track), width: 3,
-        material: new C.PolylineGlowMaterialProperty({ glowPower: .25, color: col('#64d2ff') }) }, tdInfo: { kind: 'ship', s } });
-      if (s.done && s.done.length > 1) v.entities.add({ polyline: { positions: flat(s.done), width: hot ? 5 : arrived ? 1.8 : s.track && s.track.length > 1 ? 1.6 : 3.2,
-        material: new C.PolylineGlowMaterialProperty({ glowPower: .2, color: col(tone).withAlpha(hot ? 1 : arrived ? .6 : s.track && s.track.length > 1 ? .55 : 1) }) }, tdInfo: { kind: 'ship', s } });
-      if (!arrived && s.rest && s.rest.length > 1) v.entities.add({ polyline: { positions: flat(s.rest), width: 1.8,
-        material: new C.PolylineDashMaterialProperty({ color: col(tone).withAlpha(.8), dashLength: 12 }) }, tdInfo: { kind: 'ship', s } });
-      const name = (s.vessel || s.bl_no || '在途货') + (s.voyage ? ' ' + s.voyage : '');
-      const tail = arrived ? '已到 ' + s.dest : s.late ? '已过预计到港，待确认' : '预计 ' + (s.eta || '').slice(5) + ' 到 ' + s.dest;
-      v.entities.add({ position: C.Cartesian3.fromDegrees(s.pos[1], s.pos[0]),
-        point: { pixelSize: hot ? 17 : arrived ? 9 : 13, color: col(tone), outlineColor: col(s.src === 'ais' ? '#64d2ff' : '#ffffff'), outlineWidth: 2.5 },
-        // 到港的标签离近了才显示，免得几十票堆在一个港口上
-        label: { text: name + ' · ' + tail, font: '600 12px "TD Inter","TD Sans SC","Microsoft YaHei",sans-serif', fillColor: col('#ffffff'),
-          showBackground: true, backgroundColor: col(arrived ? 'rgba(26,127,75,.85)' : 'rgba(179,71,13,.85)'), pixelOffset: new C.Cartesian2(0, -20),
-          distanceDisplayCondition: arrived && !hot ? new C.DistanceDisplayCondition(0, 4.5e6) : undefined },
-        tdInfo: { kind: 'ship', s } });
+      if (s.track && s.track.length > 1) v.entities.add({
+        polyline: { positions: flat(s.track), width: 3, material: new C.PolylineGlowMaterialProperty({ glowPower: .25, color: col('#64d2ff') }) },
+        tdInfo: { kind: 'ship', s }
+      });
+      if (s.done && s.done.length > 1) v.entities.add({
+        polyline: {
+          positions: flat(s.done), width: hot ? 5 : arrived ? 1.8 : s.track && s.track.length > 1 ? 1.6 : 3.2,
+          material: new C.PolylineGlowMaterialProperty({ glowPower: .2, color: col(tone).withAlpha(hot ? 1 : arrived ? .6 : s.track && s.track.length > 1 ? .55 : 1) })
+        },
+        tdInfo: { kind: 'ship', s }
+      });
+      if (!arrived && s.rest && s.rest.length > 1) v.entities.add({
+        polyline: { positions: flat(s.rest), width: 1.8, material: new C.PolylineDashMaterialProperty({ color: col(tone).withAlpha(.8), dashLength: 12 }) },
+        tdInfo: { kind: 'ship', s }
+      });
+    });
+
+    _bucketByDeg(visibleShips, (s) => s.pos || [], 0.45).forEach((grp) => {
+      const sorted = grp.slice().sort((a, b) => (b.id === E.focus ? 1 : 0) - (a.id === E.focus ? 1 : 0));
+      if (grp.length <= 2) {
+        sorted.forEach((s, idx) => {
+          const arrived = s.status === 'arrived', hot = s.id === E.focus;
+          const tone = arrived ? '#30d158' : s.late ? '#ff6961' : '#ffb340';
+          const jitterLng = idx === 1 && sorted[0].pos && Math.abs(sorted[0].pos[0] - s.pos[0]) < 0.01 && Math.abs(sorted[0].pos[1] - s.pos[1]) < 0.01 ? 0.06 : 0;
+          v.entities.add({
+            position: C.Cartesian3.fromDegrees(s.pos[1] + jitterLng, s.pos[0]),
+            point: { pixelSize: hot ? 16 : arrived ? 9 : 12, color: col(tone), outlineColor: col(s.src === 'ais' ? '#64d2ff' : '#ffffff'), outlineWidth: 2.2 },
+            label: {
+              text: shortShipLabel(s),
+              font: fontMain,
+              fillColor: col('#ffffff'),
+              showBackground: true,
+              backgroundColor: col(arrived ? 'rgba(22,120,70,.90)' : s.late ? 'rgba(180,50,45,.92)' : 'rgba(179,71,13,.90)'),
+              backgroundPadding: new C.Cartesian2(8, 5),
+              horizontalOrigin: C.HorizontalOrigin.CENTER,
+              verticalOrigin: C.VerticalOrigin.BOTTOM,
+              pixelOffset: new C.Cartesian2(0, idx === 0 ? -18 : -48),
+              eyeOffset: new C.Cartesian3(0, 0, hot ? -6000 : -3000 - idx * 400),
+              scaleByDistance: new C.NearFarScalar(1.5e6, 1.0, 2.2e7, 0.82),
+              distanceDisplayCondition: arrived && !hot ? new C.DistanceDisplayCondition(0, 4.5e6) : undefined,
+              disableDepthTestDistance: Number.POSITIVE_INFINITY
+            },
+            tdInfo: { kind: 'ship', s }
+          });
+        });
+      } else {
+        const hotShip = sorted.find((x) => x.id === E.focus);
+        const anchor = hotShip || sorted[0];
+        const portName = (Math.abs(anchor.pos[0] - d.origin.lat) < 0.8 && Math.abs(anchor.pos[1] - d.origin.lng) < 0.8)
+          ? d.origin.name
+          : (anchor.origin || anchor.dest || '该海域');
+        const hasPending = sorted.some((x) => !x.bl_date || /\bMOBILE\b/i.test(String(x.vessel || '')));
+        if (hotShip) {
+          const arrived = hotShip.status === 'arrived';
+          const tone = arrived ? '#30d158' : hotShip.late ? '#ff6961' : '#ffb340';
+          v.entities.add({
+            position: C.Cartesian3.fromDegrees(hotShip.pos[1], hotShip.pos[0]),
+            point: { pixelSize: 16, color: col(tone), outlineColor: col('#ffffff'), outlineWidth: 2.5 },
+            label: {
+              text: shortShipLabel(hotShip), font: fontMain, fillColor: col('#ffffff'), showBackground: true,
+              backgroundColor: col(arrived ? 'rgba(22,120,70,.92)' : 'rgba(179,71,13,.94)'),
+              backgroundPadding: new C.Cartesian2(8, 5),
+              horizontalOrigin: C.HorizontalOrigin.CENTER, verticalOrigin: C.VerticalOrigin.BOTTOM,
+              pixelOffset: new C.Cartesian2(0, -22), eyeOffset: new C.Cartesian3(0, 0, -6000),
+              disableDepthTestDistance: Number.POSITIVE_INFINITY
+            },
+            tdInfo: { kind: 'ship', s: hotShip }
+          });
+        }
+        v.entities.add({
+          position: C.Cartesian3.fromDegrees(anchor.pos[1], anchor.pos[0]),
+          point: { pixelSize: 15, color: col(hasPending ? '#d97706' : '#0071e3'), outlineColor: col('#ffffff'), outlineWidth: 2.5 },
+          label: {
+            text: portName + ' · ' + sorted.length + ' 票' + (hasPending ? '待核对/在途' : '在途') + '（点击展开）',
+            font: fontMain, fillColor: col('#ffffff'), showBackground: true,
+            backgroundColor: col(hasPending ? 'rgba(180,83,9,.92)' : 'rgba(15,23,42,.90)'),
+            backgroundPadding: new C.Cartesian2(9, 5),
+            horizontalOrigin: C.HorizontalOrigin.CENTER, verticalOrigin: C.VerticalOrigin.BOTTOM,
+            pixelOffset: new C.Cartesian2(0, hotShip ? -52 : -22),
+            eyeOffset: new C.Cartesian3(0, 0, -4500),
+            disableDepthTestDistance: Number.POSITIVE_INFINITY
+          },
+          tdInfo: { kind: 'ship_cluster', items: sorted, portName }
+        });
+        // 拉近到 900km 以内时允许逐票展开单标签（按垂直步进防重叠）
+        sorted.forEach((s, idx) => {
+          if (hotShip && s.id === hotShip.id) return;
+          const arrived = s.status === 'arrived';
+          const tone = arrived ? '#30d158' : s.late ? '#ff6961' : '#ffb340';
+          v.entities.add({
+            position: C.Cartesian3.fromDegrees(s.pos[1] + (idx - 1) * 0.08, s.pos[0]),
+            point: { pixelSize: 10, color: col(tone), outlineColor: col('#ffffff'), outlineWidth: 1.5, distanceDisplayCondition: new C.DistanceDisplayCondition(0, 9e5) },
+            label: {
+              text: shortShipLabel(s), font: fontMain, fillColor: col('#ffffff'), showBackground: true,
+              backgroundColor: col('rgba(179,71,13,.88)'), backgroundPadding: new C.Cartesian2(7, 4),
+              horizontalOrigin: C.HorizontalOrigin.CENTER, verticalOrigin: C.VerticalOrigin.BOTTOM,
+              pixelOffset: new C.Cartesian2(0, -24 - idx * 28),
+              distanceDisplayCondition: new C.DistanceDisplayCondition(0, 9e5),
+              disableDepthTestDistance: Number.POSITIVE_INFINITY
+            },
+            tdInfo: { kind: 'ship', s }
+          });
+        });
+      }
     });
     v.scene.requestRender();
   }
@@ -210,7 +434,7 @@
     side.innerHTML =
       '<div class="earth-bar"><label class="earth-o">起运港 <select class="select" id="earthOrigin">' +
         d.origins.map((o) => '<option value="' + o.code + '"' + (o.code === d.origin.code ? ' selected' : '') + '>' + esc(o.name) + '</option>').join('') + '</select></label>' +
-      '<div class="earth-layers"><button class="btn btn-sm" data-elayer="ne">地形</button><button class="btn btn-sm" data-elayer="sat">卫星</button><button class="btn btn-sm" data-elayer="amap">高德</button></div></div>' +
+      '<div class="earth-layers"><button class="btn btn-sm" data-elayer="sat">高清卫星</button><button class="btn btn-sm" data-elayer="amap">高清地图</button><button class="btn btn-sm" data-elayer="ne">离线地形</button></div></div>' +
       shipsBlock(d) +
       '<h4>有合同的客户 <span class="hint">' + withC.length + '</span></h4>' +
       '<div class="earth-cs">' + (withC.map((c) => '<button class="earth-c" data-ec="' + c.id + '"><span class="earth-dot' + (c.outstanding > 0.5 ? ' owe' : '') + '"></span><b>' + esc(c.name) + '</b>' +
@@ -327,6 +551,52 @@
       $id('trkDel').onclick = async () => { if (!(await tdConfirm('删除这条跟踪？提单原件不会删，相关的待办会一起关掉。', { title: '删除船期跟踪', danger: true }))) return; const r = await api('/api/track/delete', { id: s.id }); toast(r.message, !r.ok); renderEarth(); };
     } else if (t.kind === 'route') {
       box.innerHTML = '<h4>' + esc(E.data.origin.name) + ' → ' + esc(t.r.name) + '</h4><p class="hint">海运约 ' + t.r.days + ' 天（估算）</p>';
+    } else if (t.kind === 'ship_cluster') {
+      const items = t.items || [];
+      box.innerHTML = '<h4>' + esc(t.portName || '港口') + ' · 共 ' + items.length + ' 票货</h4>' +
+        '<p class="hint" style="margin-bottom:8px">多票货物位于同一位置，已自动聚合避免文字重叠。可逐票核对、重新识别或删除无效记录。</p>' +
+        '<div class="earth-cluster-list">' + items.map((s) =>
+          '<div class="earth-cluster-item">' +
+            '<div class="earth-ci-main"><b>' + esc(_cleanShipName(s)) + '</b>' +
+              '<span class="hint">' + esc((s.bl_no || '提单号未填') + ' · ' + (s.origin || '?') + ' → ' + (s.dest || '?') + (s.bl_date ? ' · ' + s.bl_date : ' · 缺开船日')) + '</span></div>' +
+            '<div class="earth-ci-acts">' +
+              '<button type="button" class="btn btn-sm" data-sc-edit="' + s.id + '">核对</button>' +
+              (s.has_file ? '<button type="button" class="btn btn-sm" data-sc-re="' + s.id + '">重识</button>' : '') +
+              '<button type="button" class="btn btn-sm danger" data-sc-del="' + s.id + '">删</button>' +
+            '</div>' +
+          '</div>'
+        ).join('') + '</div>';
+      box.querySelectorAll('[data-sc-edit]').forEach((b) => b.onclick = () => {
+        const s = items.find((x) => x.id === +b.dataset.scEdit);
+        if (s) trkEdit(s);
+      });
+      box.querySelectorAll('[data-sc-re]').forEach((b) => b.onclick = async () => {
+        const s = items.find((x) => x.id === +b.dataset.scRe);
+        if (!s) return;
+        b.disabled = true; b.textContent = '识别中…';
+        const r = await api('/api/track/reparse', { id: s.id });
+        toast(r.message || '重新识别完成', !r.ok);
+        await reloadData();
+        const n = E.data && E.data.ships.find((x) => x.id === s.id);
+        if (n && r.ok) trkEdit(n, '核对重新识别结果，无误后保存。');
+      });
+      box.querySelectorAll('[data-sc-del]').forEach((b) => b.onclick = async () => {
+        const s = items.find((x) => x.id === +b.dataset.scDel);
+        if (!(await tdConfirm('删除「' + ((s && (s.vessel || s.bl_no)) || '这条跟踪') + '」？提单原件不会删。', { title: '删除船期跟踪', danger: true }))) return;
+        const r = await api('/api/track/delete', { id: +b.dataset.scDel });
+        toast(r.message, !r.ok);
+        renderEarth();
+      });
+    } else if (t.kind === 'customer_cluster') {
+      const items = t.items || [];
+      box.innerHTML = '<h4>' + esc(t.place || '港口') + ' · ' + items.length + ' 家客户</h4>' +
+        '<div class="earth-cluster-list">' + items.map((c) =>
+          '<div class="earth-cluster-item">' +
+            '<div class="earth-ci-main"><b>' + esc(c.name) + '</b>' +
+              '<span class="hint">' + esc(c.country || '') + (c.contracts ? (' · 合同 ' + c.contracts + ' 份 · ' + (c.outstanding > 0.5 ? '未收 ' + money(c.outstanding, c.currency) : '已收齐')) : ' · 暂无合同') + '</span></div>' +
+            '<div class="earth-ci-acts"><button type="button" class="btn btn-sm" onclick="openCustomer(' + c.id + ')">客户详情</button></div>' +
+          '</div>'
+        ).join('') + '</div>';
     }
   }
 

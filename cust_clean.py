@@ -49,6 +49,10 @@ def impact(c, cid: int) -> dict:
         "todos": n("SELECT COUNT(*) FROM todos WHERE customer_id=? AND status<>'done'", cid),
         "follow_ups": n("SELECT COUNT(*) FROM follow_ups WHERE customer_id=?", cid),
         "projects": n("SELECT COUNT(*) FROM projects WHERE customer_id=?", cid),
+        "quotations": n("SELECT COUNT(*) FROM quotations WHERE customer_id=? AND COALESCE(deleted_at,'')=''", cid),
+        "deals": n("SELECT COUNT(*) FROM deals WHERE customer_id=? AND COALESCE(deleted_at,'')=''", cid),
+        "visits": n("SELECT COUNT(*) FROM customer_visits WHERE customer_id=? AND COALESCE(deleted_at,'')=''", cid),
+        "ship_tracks": n("SELECT COUNT(*) FROM ship_tracks WHERE customer_id=?", cid),
     }
 
 
@@ -187,13 +191,27 @@ def delete_customers(payload: dict) -> dict:
             if reassign:
                 for table in ("inquiries", "documents", "todos", "follow_ups",
                               "projects", "contracts", "finance", "pay_contracts",
-                              "activities"):
+                              "activities", "quotations", "ship_tracks", "ship_uploads",
+                              "customer_visits", "deals", "samples", "file_index",
+                              "ws_notes", "pool_logs"):
                     try:
                         cur = c.execute("UPDATE %s SET customer_id=? WHERE customer_id=?"
                                         % table, (reassign, cid))
                         moved += cur.rowcount or 0
                     except Exception:
                         pass
+                try:
+                    for lc in c.execute("SELECT id,email FROM customer_contacts WHERE customer_id=?", (cid,)).fetchall():
+                        em = (lc["email"] or "").strip().lower()
+                        exists = c.execute(
+                            "SELECT 1 FROM customer_contacts WHERE customer_id=? AND lower(email)=?",
+                            (reassign, em),
+                        ).fetchone() if em else None
+                        if not exists:
+                            c.execute("UPDATE customer_contacts SET customer_id=? WHERE id=?", (reassign, lc["id"]))
+                            moved += 1
+                except Exception:
+                    pass
             c.execute("UPDATE customers SET deleted_at=?, deleted_reason=? WHERE id=?",
                       (now_str(), reason, cid))
             done.append({"id": cid, "name": name})

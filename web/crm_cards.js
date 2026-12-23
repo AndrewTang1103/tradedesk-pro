@@ -459,11 +459,12 @@
       const stale = days >= 10 && !['won', 'lost'].includes(r.stage);
       const stg = r.stage || 'lead';
       const owingTxt = r.owing > 0.005 ? ((r.owing_cur || '') + ' ' + Math.round(r.owing).toLocaleString('en-US')) : '';
+      const contactTxt = (r.contact_person || r.email || '暂无联系人') + ((r.contact_count && r.contact_count > 1) ? (' 等 ' + r.contact_count + ' 位联系人') : '');
       return '<article class="v7-cust-card v7-reveal" data-ccard="' + r.id + '">' +
         '<div class="v7-cc-top">' +
           '<div class="v7-cc-title">' +
             '<b>' + esc(r.company_name) + '</b>' +
-            '<span>' + esc([r.country || '未标国家', r.contact_person || r.email || '暂无联系人'].join(' · ')) + '</span>' +
+            '<span>' + esc([r.country || '未标国家', contactTxt].join(' · ')) + '</span>' +
           '</div>' +
           '<div class="v7-cc-badges">' + levelBadge(r.level || r.importance) +
             '<span class="stage-t st-' + esc(stg) + '">' + esc(STAGE_LABEL[stg] || '线索') + '</span>' +
@@ -482,12 +483,28 @@
             '<button type="button" class="btn btn-sm btn-primary" data-cc-open="' + r.id + '">360 详情</button>' +
             '<button type="button" class="btn btn-sm" data-cc-visit="' + r.id + '">记拜访</button>' +
             '<button type="button" class="btn btn-sm" data-cc-quote="' + r.id + '">算价</button>' +
+            '<button type="button" class="btn btn-sm" data-cc-merge="' + r.id + '" title="与重复客户合并，双方联系人与往来记录全部保留">合并</button>' +
+            '<button type="button" class="btn btn-sm v7-btn-soft-danger" data-cc-del="' + r.id + '" title="删除客户档案（移入回收站，随时可恢复）">删除</button>' +
           '</div>' +
         '</div>' +
       '</article>';
     }).join('');
 
     grid.onclick = (e) => {
+      const mb = e.target.closest('[data-cc-merge]');
+      if (mb) {
+        e.stopPropagation();
+        const cu = items.find((x) => x.id === +mb.dataset.ccMerge);
+        if (cu && typeof openMergePicker === 'function') openMergePicker(cu.id, cu.company_name);
+        return;
+      }
+      const db = e.target.closest('[data-cc-del]');
+      if (db) {
+        e.stopPropagation();
+        const cu = items.find((x) => x.id === +db.dataset.ccDel);
+        if (cu && typeof custArchive === 'function') custArchive([cu.id], 'manual');
+        return;
+      }
       const vb = e.target.closest('[data-cc-visit]');
       if (vb) {
         e.stopPropagation();
@@ -640,7 +657,6 @@
           else curKey = 'profile';
         }
         if (node.classList.contains('ik-contacts') || node.querySelector && node.querySelector('.ik-contacts')) {
-          buckets.profile.unshift(node);
           return;
         }
         buckets[curKey].push(node);
@@ -648,6 +664,8 @@
 
       const visits = d.visits || [];
       const deals = d.deals || [];
+      const contacts = d.contacts || [];
+      const contactSrcLbl = { primary: '主联系人', merged_contact: '合并保留', mail: '邮件发现', excel: '导入' };
       const shell = document.createElement('div');
       shell.className = 'v7-c360-shell';
 
@@ -657,14 +675,17 @@
         '<div class="v7-c360-hrow">' +
           '<div>' +
             '<div class="v7-c360-hname">' + esc(d.company_name) + '</div>' +
-            '<div class="hint">' + esc([d.country || '未标注国家', d.contact_person || '未设主联系人', d.email || ''].filter(Boolean).join(' · ')) + '</div>' +
+            '<div class="hint">' + esc([d.country || '未标注国家', d.contact_person || '未设主联系人', d.email || ''].filter(Boolean).join(' · ')) +
+              (contacts.length > 1 ? (' · 共 ' + contacts.length + ' 位联系人') : '') + '</div>' +
           '</div>' +
           '<div class="v7-c360-hacts">' +
             '<button type="button" class="btn btn-sm btn-primary" id="c360BtnVisit">+ 记拜访</button>' +
             '<button type="button" class="btn btn-sm" id="c360BtnDeal">+ 建商机</button>' +
             '<button type="button" class="btn btn-sm" id="c360BtnQuote">自动算价</button>' +
             '<button type="button" class="btn btn-sm" id="c360BtnFolder">客户文件夹</button>' +
+            '<button type="button" class="btn btn-sm" id="c360BtnMerge">合并重复</button>' +
             '<button type="button" class="btn btn-sm" id="c360BtnSea">退回公海</button>' +
+            '<button type="button" class="btn btn-sm v7-btn-soft-danger" id="c360BtnDel">删除客户</button>' +
           '</div>' +
         '</div>' +
         '<div class="v7-c360-kpis">' +
@@ -690,6 +711,22 @@
       secOverview.className = 'v7-c360-sec';
       secOverview.dataset.c360Id = 'overview';
       buckets.top.forEach((n) => secOverview.appendChild(n));
+      if (contacts.length) {
+        const ccBox = document.createElement('div');
+        ccBox.className = 'v7-c360-contacts-wrap';
+        ccBox.innerHTML =
+          '<div class="sec-title">对接联系人 <span class="hint">' + contacts.length + ' 人 · 合并重复客户自动保留全部对接人</span></div>' +
+          '<div class="ik-contacts">' + contacts.map((ct) =>
+            '<div class="v7-c360-ct-item">' +
+              '<div><b>' + esc(ct.name || '—') + '</b>' +
+              (ct.position ? ' <span class="hint">' + esc(ct.position) + '</span>' : '') +
+              (ct.source && contactSrcLbl[ct.source] ? ' <span class="tag neutral">' + esc(contactSrcLbl[ct.source]) + '</span>' : '') + '</div>' +
+              '<div class="hint">' + esc([ct.email, ct.phone].filter(Boolean).join(' · ') || '—') +
+              (ct.mails_in || ct.mails_out ? (' · 收 ' + (ct.mails_in || 0) + ' 发 ' + (ct.mails_out || 0)) : '') + '</div>' +
+            '</div>'
+          ).join('') + '</div>';
+        secOverview.appendChild(ccBox);
+      }
 
       const secVisits = document.createElement('section');
       secVisits.className = 'v7-c360-sec';
@@ -794,6 +831,16 @@
         hideDrawer();
         if (typeof openFilingFor === 'function') openFilingFor({ customer_id: d.id });
       };
+      if ($('c360BtnMerge')) {
+        $('c360BtnMerge').onclick = () => {
+          if (typeof openMergePicker === 'function') openMergePicker(d.id, d.company_name);
+        };
+      }
+      if ($('c360BtnDel')) {
+        $('c360BtnDel').onclick = () => {
+          if (typeof custArchive === 'function') custArchive([d.id], 'manual', 0, () => hideDrawer());
+        };
+      }
       $('c360BtnSea').onclick = async () => {
         const reason = await tdPrompt('请输入退回公海原因（可选）：', '阶段整理释放公海', { title: '退回客户公海池' });
         if (reason === null) return;

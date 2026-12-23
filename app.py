@@ -1036,6 +1036,13 @@ class Handler(BaseHTTPRequestHandler):
                 ",(SELECT COUNT(*) FROM customer_visits v WHERE v.customer_id=cu.id AND COALESCE(v.deleted_at,'')='') AS visit_count"
                 ",(SELECT MAX(COALESCE(NULLIF(v.visit_date,''), substr(v.created_at,1,10))) FROM customer_visits v WHERE v.customer_id=cu.id AND COALESCE(v.deleted_at,'')='') AS last_visit_at"
             ) if has_visits else ",0 AS visit_count,'' AS last_visit_at"
+            has_contacts = bool(c.execute(
+                "SELECT 1 FROM sqlite_master WHERE type='table' AND name='customer_contacts'"
+            ).fetchone())
+            contact_col = (
+                ",(SELECT COUNT(*) FROM customer_contacts cc WHERE cc.customer_id=cu.id) AS contact_count"
+                if has_contacts else ",0 AS contact_count"
+            )
             rows = self._rows(c,
                 "SELECT cu.*,COALESCE(cu.importance,'B') AS level,"
                 "(SELECT COUNT(*) FROM inquiries i WHERE i.customer_id=cu.id) "
@@ -1051,7 +1058,7 @@ class Handler(BaseHTTPRequestHandler):
                 "AND COALESCE(pc.deleted_at,'')='') AS owing,"
                 "(SELECT pc.currency FROM pay_contracts pc WHERE pc.customer_id=cu.id AND COALESCE(pc.deleted_at,'')='' "
                 "LIMIT 1) AS owing_cur,"
-                "(SELECT MAX(a.ts) FROM activities a WHERE a.customer_id=cu.id) AS last_act" + visit_cols + " FROM customers cu" + sql_where +
+                "(SELECT MAX(a.ts) FROM activities a WHERE a.customer_id=cu.id) AS last_act" + visit_cols + contact_col + " FROM customers cu" + sql_where +
                 " ORDER BY " + order + " LIMIT ?", args + [limit])
             countries = [r[0] for r in c.execute(
                 "SELECT DISTINCT country FROM customers WHERE country<>'' AND ("+ACTIVE_CUSTOMER+") ORDER BY country")]
@@ -1086,6 +1093,16 @@ class Handler(BaseHTTPRequestHandler):
             crm_m2.ensure(c)
             d["visits"] = crm_m2.list_visits(c, load_config(), self._user, customer_id=cid)["items"]
             d["deals"] = crm_m2.list_deals(c, load_config(), self._user, customer_id=cid)["items"]
+            try:
+                d["contacts"] = self._rows(
+                    c,
+                    "SELECT id,name,email,phone,position,source,mails_in,mails_out "
+                    "FROM customer_contacts WHERE customer_id=? ORDER BY "
+                    "CASE WHEN source='primary' THEN 0 WHEN source='merged_contact' THEN 1 ELSE 2 END, id ASC",
+                    (cid,),
+                )
+            except Exception:
+                d["contacts"] = []
         return {"ok": True, "item": d}
 
     def attachments(self, q):
